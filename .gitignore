@@ -24,3 +24,13 @@ webapp/db/stocktracker.db
 
 # ── SO / editor ───────────────────────────────────────────────────────────
 .DS_Store
+
+# ── Dados privados em subpastas e qualquer base de dados SQLite ──────────
+webapp/db/json-bds/
+*.db
+*.db-wal
+*.db-shm
+
+# ── Fora da webapp (versão antiga e notas pessoais) ──────────────────────
+/app/
+new-versions.txt

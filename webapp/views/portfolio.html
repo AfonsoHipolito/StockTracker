@@ -231,10 +231,12 @@ applyStaticTranslations();
                 input.value = '';
                 clearHighlight();
 
-                // Ensure the right tab/view is active — look in both views
-                const allItems = document.querySelectorAll('.position-item[data-id]');
+                // Procura só dentro do separador atualmente visível — Ativos e Posições
+                // têm cada um a sua própria lista de .position-item com o mesmo data-id.
+                const container = document.getElementById(activeTab === 'posicoes' ? 'view-posicoes' : 'view-ativos');
+                const scopedItems = container ? container.querySelectorAll('.position-item[data-id]') : [];
                 let target = null;
-                allItems.forEach(el => { if (el.dataset.id === id) target = el; });
+                scopedItems.forEach(el => { if (el.dataset.id === id) target = el; });
 
                 if (!target) return;
 

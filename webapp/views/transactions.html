@@ -316,7 +316,100 @@
 mountNavbar('transactions');
 applyStaticTranslations();
 
-const fmt2 = v => v.toFixed(2).replace('.', ',');
+// ── Pesquisa local (transações) ─────────────────────────────────────────────
+(function initTransactionsSearch() {
+    const input = document.getElementById('nav-search-input');
+    const drop  = document.getElementById('search-dropdown');
+    if (!input || !drop) return;
+
+    input.placeholder = t('tx.search_placeholder');
+
+    let highlightedEl = null;
+    function clearHighlight() {
+        if (highlightedEl) { highlightedEl.classList.remove('tx-search-highlight'); highlightedEl = null; }
+    }
+
+    function allTx() {
+        return [
+            ...allBuys.map(tx => ({ kind: 'buy', label: t('tx.opt_kind_buy'), tx })),
+            ...allSells.map(tx => ({ kind: 'sell', label: t('tx.opt_kind_sell'), tx })),
+            ...allDivs.map(tx => ({ kind: 'div', label: t('tx.opt_kind_dividend'), tx })),
+        ];
+    }
+
+    function showResults(q) {
+        drop.innerHTML = '';
+        if (!q) { drop.classList.add('hidden'); clearHighlight(); return; }
+
+        const hits = allTx().filter(({ tx }) =>
+            (tx.instrument || '').toLowerCase().includes(q) ||
+            (tx.ticker || '').toLowerCase().includes(q) ||
+            (tx.isin || '').toLowerCase().includes(q)
+        );
+
+        if (!hits.length) {
+            drop.innerHTML = `<div class="search-loading">${t('pf.no_results')}</div>`;
+            drop.classList.remove('hidden');
+            return;
+        }
+
+        drop.innerHTML = hits.slice(0, 6).map(({ kind, label, tx }) => `
+            <div class="search-result search-result-local" data-id="${txRowId(kind, tx)}">
+                <div class="search-result-info">
+                    <span class="search-result-ticker">${tx.ticker || ''}</span>
+                    <span class="search-result-name">${tx.instrument} <span class="dim" style="font-size:11px">· ${label}</span></span>
+                </div>
+            </div>
+        `).join('');
+        drop.classList.remove('hidden');
+
+        drop.querySelectorAll('.search-result-local').forEach(row => {
+            row.addEventListener('click', () => {
+                const id = row.dataset.id;
+                drop.classList.add('hidden');
+                input.value = '';
+                clearHighlight();
+
+                // Limpa filtros ativos para garantir que a linha existe no DOM
+                selectedBroker = '';
+                selectedType   = '';
+                document.querySelectorAll('.tx-filter-pill[data-broker]').forEach(p => p.classList.toggle('active', p.dataset.broker === ''));
+                document.querySelectorAll('.tx-filter-pill[data-type]').forEach(p => p.classList.toggle('active', p.dataset.type === ''));
+                updateStats('');
+                render();
+
+                let target = null;
+                document.querySelectorAll('tr[data-id]').forEach(el => { if (el.dataset.id === id) target = el; });
+                if (!target) return;
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                target.classList.add('tx-search-highlight');
+                highlightedEl = target;
+                setTimeout(clearHighlight, 2000);
+            });
+        });
+    }
+
+    let debounce;
+    input.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => showResults(input.value.trim().toLowerCase()), 200);
+    });
+
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { drop.classList.add('hidden'); input.value = ''; clearHighlight(); }
+    });
+
+    document.addEventListener('click', e => {
+        if (!document.getElementById('nav-search-wrap')?.contains(e.target)) {
+            drop.classList.add('hidden');
+        }
+    });
+})();
+
+// Number.isFinite guarda contra registos antigos/incompletos (ex: dividendo sem
+// dividendoBruto/impostoRetido gravados) — sem isto, um único registo em falta
+// parte o render() a meio e impede tudo o que vem depois (incluindo a pesquisa).
+const fmt2 = v => Number.isFinite(v) ? v.toFixed(2).replace('.', ',') : '—';
 const fmtN = (v, d = 4) => {
     const s = v.toFixed(d);
     return parseFloat(s).toString().replace('.', ',');
@@ -332,6 +425,11 @@ function autoColor(str) {
 function brokerBadge(broker) {
     const cls = broker === 'XTB' ? 'tx-broker-xtb' : 'tx-broker-tr';
     return `<span class="tx-broker ${cls}">${broker === 'TradeRepublic' ? 'TR' : broker}</span>`;
+}
+
+function txRowId(kind, t) {
+    const date = t.dataCompra || t.dataVenda || t.dataDividendo || '';
+    return `${kind}|${t.ticker}|${date}|${t.volume ?? t.dividendoBruto}`;
 }
 
 function txIcon(ticker, bg) {
@@ -423,7 +521,7 @@ function render() {
                 ? fmt2(b.valorCompra)
                 : b.valorCompra.toFixed(3).replace('.', ',');
             return `
-            <tr data-broker="${b.broker}">
+            <tr data-broker="${b.broker}" data-id="${txRowId('buy', b)}">
                 <td class="tx-date">${b.dataCompra}</td>
                 <td>
                     <div class="tx-instrument">
@@ -458,7 +556,7 @@ function render() {
             const profitClass = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
             const profitText = profit === null ? '—' : (profit > 0 ? '+' : '') + fmt2(profit) + ' €';
             return `
-            <tr data-broker="${s.broker}">
+            <tr data-broker="${s.broker}" data-id="${txRowId('sell', s)}">
                 <td class="tx-date">${s.dataVenda}</td>
                 <td>
                     <div class="tx-instrument">
@@ -488,7 +586,7 @@ function render() {
             const bg  = positionsBg[key] || positionsBg[d.ticker] || autoColor(d.ticker);
             const isinLine = d.isin ? `<span class="tx-isin">${d.isin}</span>` : '';
             return `
-            <tr data-broker="${d.broker}">
+            <tr data-broker="${d.broker}" data-id="${txRowId('div', d)}">
                 <td class="tx-date">${d.dataDividendo}</td>
                 <td>
                     <div class="tx-instrument">

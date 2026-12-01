@@ -173,6 +173,65 @@
 mountNavbar('analysis');
 applyStaticTranslations();
 
+// ── Pesquisa local (análise) ─────────────────────────────────────────────────
+(function initAnalysisSearch() {
+    const input = document.getElementById('nav-search-input');
+    const drop  = document.getElementById('search-dropdown');
+    if (!input || !drop) return;
+
+    input.placeholder = t('an.search_placeholder');
+
+    function showResults(q) {
+        drop.innerHTML = '';
+        if (!q) { drop.classList.add('hidden'); return; }
+
+        const hits = stocks.filter(s =>
+            (s.name || '').toLowerCase().includes(q) ||
+            (s.ticker || '').toLowerCase().includes(q)
+        );
+
+        if (!hits.length) {
+            drop.innerHTML = `<div class="search-loading">${t('pf.no_results')}</div>`;
+            drop.classList.remove('hidden');
+            return;
+        }
+
+        drop.innerHTML = hits.slice(0, 6).map(s => `
+            <div class="search-result search-result-local" data-id="${s.id}">
+                <div class="search-result-info">
+                    <span class="search-result-ticker">${s.ticker || t('an.no_ticker_label')}</span>
+                    <span class="search-result-name">${s.name || ''}</span>
+                </div>
+            </div>
+        `).join('');
+        drop.classList.remove('hidden');
+
+        drop.querySelectorAll('.search-result-local').forEach(row => {
+            row.addEventListener('click', () => {
+                drop.classList.add('hidden');
+                input.value = '';
+                openDetail(row.dataset.id);
+            });
+        });
+    }
+
+    let debounce;
+    input.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => showResults(input.value.trim().toLowerCase()), 200);
+    });
+
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { drop.classList.add('hidden'); input.value = ''; }
+    });
+
+    document.addEventListener('click', e => {
+        if (!document.getElementById('nav-search-wrap')?.contains(e.target)) {
+            drop.classList.add('hidden');
+        }
+    });
+})();
+
 // ── Verdict thresholds ───────────────────────────────────────────────────
 // Heurísticas de referência (regra de bolso), não verdade universal — P/E e
 // P/S variam muito por setor. Fáceis de ajustar aqui se não fizerem sentido.
@@ -344,15 +403,14 @@ function cashFlowPositiveVerdict(history) {
     return v > 0 ? 'good' : 'bad';
 }
 
-// Últimos N anos (4 por omissão) do histórico, cada um com um veredito próprio:
-// o 1º ano é verde se o FCF desse ano for positivo; os seguintes são verdes se
-// o FCF for maior que o do ano anterior, vermelhos caso contrário. Anos sem
-// dados de FCF (ou sem ano anterior para comparar) ficam neutros (cinza).
-function fcfYearPills(history, years = 4) {
+// Todos os anos do histórico, cada um com um veredito próprio: o 1º ano é verde
+// se o FCF desse ano for positivo; os seguintes são verdes se o FCF for maior
+// que o do ano anterior, vermelhos caso contrário. Anos sem dados de FCF (ou
+// sem ano anterior para comparar) ficam neutros (cinza).
+function fcfYearPills(history) {
     const rows = (history || [])
         .filter(r => r.year)
-        .sort((a, b) => a.year - b.year)
-        .slice(-years);
+        .sort((a, b) => a.year - b.year);
 
     return rows.map((r, i) => {
         const v = r.freeCashFlowPerShare;
@@ -534,14 +592,25 @@ function renderFxWarning(stock) {
     }
 }
 
+// Aceita "," ou "." como separador decimal ao ler o campo, e mostra sempre "," ao
+// preencher o input — os inputs são type="text" (não "number") precisamente para
+// que o browser não rejeite/esvazie o valor quando se escreve vírgula.
+function fmtHistoryInput(v) {
+    return v == null ? '' : String(v).replace('.', ',');
+}
+function parseHistoryInput(v) {
+    const n = parseFloat(String(v).trim().replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+}
+
 function renderHistoryRows(stock) {
     const container = document.getElementById('an-history-rows');
     container.innerHTML = stock.history.map((row, i) => `
         <div class="an-history-row" data-idx="${i}">
             <input class="analysis-input" type="number" placeholder="${t('an.col_year')}" value="${row.year ?? ''}" data-idx="${i}" data-field="year">
-            <input class="analysis-input" type="number" step="0.01" placeholder="0,00" value="${row.eps ?? ''}" data-idx="${i}" data-field="eps">
-            <input class="analysis-input" type="number" step="0.01" placeholder="0,00" value="${row.salesPerShare ?? ''}" data-idx="${i}" data-field="salesPerShare">
-            <input class="analysis-input" type="number" step="0.01" placeholder="0,00" value="${row.freeCashFlowPerShare ?? ''}" data-idx="${i}" data-field="freeCashFlowPerShare">
+            <input class="analysis-input" type="text" inputmode="decimal" placeholder="0,00" value="${fmtHistoryInput(row.eps)}" data-idx="${i}" data-field="eps">
+            <input class="analysis-input" type="text" inputmode="decimal" placeholder="0,00" value="${fmtHistoryInput(row.salesPerShare)}" data-idx="${i}" data-field="salesPerShare">
+            <input class="analysis-input" type="text" inputmode="decimal" placeholder="0,00" value="${fmtHistoryInput(row.freeCashFlowPerShare)}" data-idx="${i}" data-field="freeCashFlowPerShare">
             <button class="an-history-del" data-idx="${i}" title="${t('an.remove_row_title')}">✕</button>
         </div>
     `).join('') || `<p class="dim an-history-empty">${t('an.no_history_data')}</p>`;
@@ -551,7 +620,7 @@ function renderHistoryRows(stock) {
             const s     = getActiveStock();
             const idx   = parseInt(inp.dataset.idx, 10);
             const field = inp.dataset.field;
-            s.history[idx][field] = field === 'year' ? (parseInt(inp.value, 10) || null) : parseFloat(inp.value);
+            s.history[idx][field] = field === 'year' ? (parseInt(inp.value, 10) || null) : parseHistoryInput(inp.value);
             renderGrowthSummary(s);
             renderRatios(s);
             renderHealth(s);
@@ -686,7 +755,20 @@ document.getElementById('an-add-history-row').addEventListener('click', () => {
     const lastYear = stock.history.length ? Math.max(...stock.history.map(r => r.year || 0)) : new Date().getFullYear() - 1;
     stock.history.push({ year: lastYear + 1, eps: null, salesPerShare: null, freeCashFlowPerShare: null });
     renderHistoryRows(stock);
+    renderGrowthSummary(stock);
+    renderRatios(stock);
+    renderHealth(stock);
     scheduleSave();
+});
+
+// Garante que uma gravação pendente (debounced) não se perde se a página for
+// recarregada/fechada antes dos 600ms — sendBeacon funciona mesmo durante o unload.
+window.addEventListener('beforeunload', () => {
+    if (saveTimer) {
+        clearTimeout(saveTimer);
+        const blob = new Blob([JSON.stringify(stocks)], { type: 'application/json' });
+        navigator.sendBeacon('/api/data/analysis.json', blob);
+    }
 });
 
 // ── yfinance: pesquisa + fundamentais ───────────────────────────────────────
