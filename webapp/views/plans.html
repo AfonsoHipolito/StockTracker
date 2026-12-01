@@ -75,6 +75,75 @@ let positions  = [];
 let planCharts = new Map();   // planId → Chart instance
 let editingId  = null;        // null = creating new
 
+// ── Pesquisa local (planos) ──────────────────────────────────────────────────
+(function initPlansSearch() {
+    const input = document.getElementById('nav-search-input');
+    const drop  = document.getElementById('search-dropdown');
+    if (!input || !drop) return;
+
+    input.placeholder = t('plans.search_placeholder');
+
+    let highlightedEl = null;
+    function clearHighlight() {
+        if (highlightedEl) { highlightedEl.classList.remove('plan-search-highlight'); highlightedEl = null; }
+    }
+
+    function showResults(q) {
+        drop.innerHTML = '';
+        if (!q) { drop.classList.add('hidden'); clearHighlight(); return; }
+
+        const hits = plans.filter(p => (p.name || '').toLowerCase().includes(q));
+
+        if (!hits.length) {
+            drop.innerHTML = `<div class="search-loading">${t('pf.no_results')}</div>`;
+            drop.classList.remove('hidden');
+            return;
+        }
+
+        drop.innerHTML = hits.slice(0, 6).map(p => `
+            <div class="search-result search-result-local" data-id="${p.id}">
+                <div class="search-result-info">
+                    <span class="search-result-name">${p.name}</span>
+                </div>
+            </div>
+        `).join('');
+        drop.classList.remove('hidden');
+
+        drop.querySelectorAll('.search-result-local').forEach(row => {
+            row.addEventListener('click', () => {
+                const id = row.dataset.id;
+                drop.classList.add('hidden');
+                input.value = '';
+                clearHighlight();
+
+                let target = null;
+                document.querySelectorAll('.plan-card[data-id]').forEach(el => { if (el.dataset.id === id) target = el; });
+                if (!target) return;
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                target.classList.add('plan-search-highlight');
+                highlightedEl = target;
+                setTimeout(clearHighlight, 2000);
+            });
+        });
+    }
+
+    let debounce;
+    input.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => showResults(input.value.trim().toLowerCase()), 200);
+    });
+
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { drop.classList.add('hidden'); input.value = ''; clearHighlight(); }
+    });
+
+    document.addEventListener('click', e => {
+        if (!document.getElementById('nav-search-wrap')?.contains(e.target)) {
+            drop.classList.add('hidden');
+        }
+    });
+})();
+
 const FREQ_LABEL = { week: t('plans.freq_week'), month: t('plans.freq_month'), quarter: t('plans.freq_quarter') };
 const posKey = p => p.isin;
 

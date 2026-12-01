@@ -27,6 +27,7 @@ function mountNavbar(activePage) {
             <span id="nav-logo-text" class="nav-logo-text"></span>
         </div>
 
+        ${activePage === 'income' ? '<div></div>' : `
         <div class="nav-search" id="nav-search-wrap">
             <svg class="ico-search" width="15" height="15" viewBox="0 0 24 24" fill="none">
                 <circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2"/>
@@ -34,29 +35,14 @@ function mountNavbar(activePage) {
             </svg>
             <input type="text" id="nav-search-input" placeholder="${t('nav.search_placeholder')}">
             <div id="search-dropdown" class="search-dropdown hidden"></div>
-        </div>
+        </div>`}
 
         <div class="nav-links">
             <a href="portfolio.html"    class="nav-link ${activePage === 'portfolio'    ? 'active' : ''}">${t('nav.link_portfolio')}</a>
-            <a href="performance.html" class="nav-link ${activePage === 'performance' ? 'active' : ''}">${t('nav.link_performance')}</a>
             <a href="transactions.html" class="nav-link ${activePage === 'transactions' ? 'active' : ''}">${t('nav.link_transactions')}</a>
             <a href="analysis.html"    class="nav-link ${activePage === 'analysis'    ? 'active' : ''}">${t('nav.link_analysis')}</a>
             <a href="plans.html"       class="nav-link ${activePage === 'plans'       ? 'active' : ''}">${t('nav.link_plans')}</a>
             <a href="income.html"      class="nav-link ${activePage === 'income'      ? 'active' : ''}">${t('nav.link_income')}</a>
-            <div class="nav-bell" id="nav-bell">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span id="bell-badge" class="bell-badge hidden">0</span>
-                <div id="bell-dropdown" class="bell-dropdown hidden">
-                    <div class="bell-dropdown-header">
-                        <span>Coming soon...</span> <!-- ${t('nav.notifications')} -->
-                        <button id="bell-clear-all" class="bell-clear-btn">${t('nav.clear')}</button>
-                    </div>
-                    <ul id="bell-list" class="bell-list"></ul>
-                </div>
-            </div>
             <div class="nav-profile" id="nav-profile">
                 <div class="nav-avatar" id="nav-avatar">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
@@ -66,6 +52,14 @@ function mountNavbar(activePage) {
                     </svg>
                 </div>
                 <div id="profile-dropdown" class="profile-dropdown hidden">
+                    <button class="profile-menu-item" id="profile-notifications-btn">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        ${t('nav.notifications')}
+                    </button>
+                    <div class="profile-menu-divider"></div>
                     <button class="profile-menu-item" id="profile-help-btn">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
                             <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/>
@@ -148,7 +142,6 @@ function mountNavbar(activePage) {
         document.body.appendChild(modal);
     }
 
-    initBell();
     initProfile();
     initNavSearch(activePage);
     typewriteLoop();
@@ -199,7 +192,8 @@ async function typewriteLoop() {
 }
 
 
-// ── Bell / Notifications ──────────────────────────────────────────────────────
+// ── Notifications (armazenamento; a UI é só o botão "Notificações" no menu de
+// perfil por agora — usado pelos alertas de preço da watchlist) ────────────────
 
 function getNotifications() {
     try { return JSON.parse(localStorage.getItem('st_notifications') || '[]'); } catch { return []; }
@@ -214,63 +208,6 @@ function addNotification(title, body) {
     list.unshift({ id: Date.now(), title, body, ts: new Date().toISOString(), read: false });
     if (list.length > 50) list.length = 50;
     saveNotifications(list);
-    renderBell();
-}
-
-function renderBell() {
-    const list   = getNotifications();
-    const unread = list.filter(n => !n.read).length;
-    const badge  = document.getElementById('bell-badge');
-    const ul     = document.getElementById('bell-list');
-    if (!badge || !ul) return;
-
-    badge.textContent = unread > 9 ? '9+' : String(unread);
-    badge.classList.toggle('hidden', unread === 0);
-
-    if (!list.length) {
-        ul.innerHTML = `<li class="bell-empty">${t('nav.no_notifications')}</li>`;
-        return;
-    }
-    ul.innerHTML = list.map(n => `
-        <li class="bell-item ${n.read ? '' : 'unread'}" data-id="${n.id}">
-            <span class="bell-item-title">${n.title}</span>
-            <span class="bell-item-body">${n.body}</span>
-            <span class="bell-item-ts">${formatTs(n.ts)}</span>
-        </li>
-    `).join('');
-}
-
-function formatTs(iso) {
-    const d = new Date(iso);
-    return d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) +
-           ' · ' + d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
-}
-
-function initBell() {
-    renderBell();
-    const bell = document.getElementById('nav-bell');
-    const drop = document.getElementById('bell-dropdown');
-    if (!bell || !drop) return;
-
-    bell.addEventListener('click', e => {
-        e.stopPropagation();
-        const open = !drop.classList.contains('hidden');
-        drop.classList.toggle('hidden', open);
-        if (!open) {
-            // mark all read
-            const list = getNotifications().map(n => ({ ...n, read: true }));
-            saveNotifications(list);
-            renderBell();
-        }
-    });
-
-    document.getElementById('bell-clear-all')?.addEventListener('click', e => {
-        e.stopPropagation();
-        saveNotifications([]);
-        renderBell();
-    });
-
-    document.addEventListener('click', () => drop.classList.add('hidden'));
 }
 
 // ── Profile dropdown & Settings modal ────────────────────────────────────────
@@ -283,6 +220,12 @@ function initProfile() {
     profile.addEventListener('click', e => {
         e.stopPropagation();
         drop.classList.toggle('hidden');
+    });
+
+    document.getElementById('profile-notifications-btn')?.addEventListener('click', e => {
+        e.stopPropagation();
+        drop.classList.add('hidden');
+        alert('Coming soon...');
     });
 
     document.getElementById('profile-settings-btn')?.addEventListener('click', e => {

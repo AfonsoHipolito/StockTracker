@@ -539,21 +539,32 @@ def _parse_xtb_xlsx(raw_bytes):
     if not rows:
         return [], []
 
-    header = [str(h).strip() if h is not None else '' for h in rows[0]]
-    idx = {name: i for i, name in enumerate(header)}
+    # O relatório do XTB traz algumas linhas de metadados (número de conta, período do
+    # relatório, etc.) antes da linha de cabeçalho — procura-se a linha certa em vez de
+    # assumir que é a primeira.
     required = ['Instrument', 'Ticker', 'Category', 'Type', 'Volume', 'Open Price',
                 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Purchase Value',
                 'Sale Value', 'Commission']
+    header_row_idx, idx = None, None
+    for i, row in enumerate(rows[:20]):
+        cand_header = [str(h).strip() if h is not None else '' for h in row]
+        cand_idx = {name: j for j, name in enumerate(cand_header)}
+        if 'Instrument' in cand_idx and 'Ticker' in cand_idx and 'Type' in cand_idx:
+            header_row_idx, idx = i, cand_idx
+            break
+    if idx is None:
+        raise ValueError('não foi encontrada a linha de cabeçalho (Instrument, Ticker, Type, ...) no ficheiro')
     missing = [r for r in required if r not in idx]
     if missing:
         raise ValueError(f'colunas em falta no ficheiro: {", ".join(missing)}')
+    rows = rows[header_row_idx + 1:]
 
     def get(row, col):
         i = idx[col]
         return row[i] if i < len(row) else None
 
     candidates, skipped = [], []
-    for row in rows[1:]:
+    for row in rows:
         if row is None or all(v is None for v in row):
             continue
 
@@ -1212,7 +1223,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         for c in candidates:
             isin  = (c.get('isin') or '').strip().upper()
             guess = (c.get('yfSymbolGuess') or '').strip().upper()
-            match = by_isin.get(isin) or by_yf.get(guess) or by_ticker.get(guess)
+            # A corretora pode usar um sufixo de mercado diferente do símbolo Yahoo já
+            # guardado (ex: XTB "EDP.PT" vs Yahoo "EDP.LS") — o ticker desta app é sempre
+            # a parte base, sem sufixo, por isso tenta também por aí antes de assumir "novo".
+            guess_base = guess.split('.')[0] if guess else ''
+            match = by_isin.get(isin) or by_yf.get(guess) or by_ticker.get(guess) or by_ticker.get(guess_base)
 
             if match:
                 c['matched']       = True
@@ -1222,18 +1237,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 c['currency']      = match.get('currency', 'EUR')
                 c['priceCurrency'] = match.get('priceCurrency', 'EUR')
             else:
-                c['matched'] = False
                 query = isin or guess or c.get('instrument', '')
                 if query not in resolved_cache:
                     resolved_cache[query] = self._yf_resolve(query)
                 symbol, currency = resolved_cache[query]
-                c['ticker']        = symbol or guess or ''
-                c['yfSymbol']      = symbol or guess or ''
-                c['assetType']     = c.get('assetTypeGuess', 'stock')
-                c['currency']      = 'EUR'
-                c['priceCurrency'] = currency or 'EUR'
-                if not symbol:
-                    c['warning'] = 'símbolo Yahoo Finance não encontrado automaticamente — confirma/preenche antes de importar'
+
+                # A convenção de ticker da corretora pode não bater certo com o símbolo
+                # Yahoo (ex: XTB usa um sufixo de país diferente do da Yahoo) — o símbolo
+                # só se descobre agora, via yf.Search. Confirma outra vez se ESTE símbolo
+                # já corresponde a uma posição existente, antes de assumir que é um ativo novo.
+                resolved_match = by_yf.get((symbol or '').strip().upper()) if symbol else None
+                if resolved_match:
+                    c['matched']       = True
+                    c['ticker']        = resolved_match.get('ticker', '')
+                    c['yfSymbol']      = resolved_match.get('yfSymbol', '')
+                    c['assetType']     = resolved_match.get('type', '')
+                    c['currency']      = resolved_match.get('currency', 'EUR')
+                    c['priceCurrency'] = resolved_match.get('priceCurrency', 'EUR')
+                else:
+                    c['matched'] = False
+                    c['ticker']        = symbol or guess or ''
+                    c['yfSymbol']      = symbol or guess or ''
+                    c['assetType']     = c.get('assetTypeGuess', 'stock')
+                    c['currency']      = 'EUR'
+                    c['priceCurrency'] = currency or 'EUR'
+                    if not symbol:
+                        c['warning'] = 'símbolo Yahoo Finance não encontrado automaticamente — confirma/preenche antes de importar'
 
         self._reply(200, {'transactions': candidates, 'skipped': skipped})
 

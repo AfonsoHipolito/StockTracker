@@ -28,11 +28,14 @@ body {
 }
 
 /* ── Navbar ──────────────────────────────────── */
+/* Grid de 3 zonas (em vez de flex) para a pesquisa ficar sempre centrada no ecrã,
+   independentemente da largura do logo/saudação à esquerda ou dos links à direita. */
 .navbar {
     position: sticky;
     top: 0;
     z-index: 100;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 24px;
     padding: 0 40px;
@@ -46,7 +49,7 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex-shrink: 0;
+    justify-self: start;
 }
 
 .nav-home-link {
@@ -75,10 +78,11 @@ body {
 }
 
 .nav-search {
-    flex: 1;
-    max-width: 480px;
+    justify-self: center;
+    width: 100%;
+    min-width: 480px;
+    max-width: 720px;
     position: relative;
-    margin: 0 auto;
 }
 .nav-search .ico-search {
     position: absolute;
@@ -106,7 +110,7 @@ body {
     display: flex;
     align-items: center;
     gap: 28px;
-    flex-shrink: 0;
+    justify-self: end;
 }
 
 .nav-link {
@@ -1292,99 +1296,6 @@ tr.drag-over   { background: var(--bg-hover); outline: 1px dashed var(--accent);
 .nav-lang-btn:hover { color: var(--text); }
 .nav-lang-btn.active { color: var(--text); background: #262626; }
 
-/* ── Bell / Notifications ────────────────────── */
-.nav-bell {
-    position: relative;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    color: var(--muted);
-    padding: 4px;
-    border-radius: 8px;
-    transition: color 0.15s;
-}
-.nav-bell:hover { color: var(--text); }
-
-.bell-badge {
-    position: absolute;
-    top: -4px;
-    right: -4px;
-    min-width: 16px;
-    height: 16px;
-    border-radius: 8px;
-    background: var(--negative);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 3px;
-}
-
-.bell-dropdown {
-    position: absolute;
-    top: calc(100% + 14px);
-    right: -80px;
-    width: 320px;
-    background: #1e1e1e;
-    border: 1px solid #2e2e2e;
-    border-radius: 12px;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
-    z-index: 300;
-    overflow: hidden;
-}
-
-.bell-dropdown-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    border-bottom: 1px solid #2a2a2a;
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.bell-clear-btn {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font-size: 12px;
-    cursor: pointer;
-    transition: color 0.15s;
-}
-.bell-clear-btn:hover { color: var(--text); }
-
-.bell-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: 320px;
-    overflow-y: auto;
-}
-
-.bell-empty {
-    padding: 24px 16px;
-    color: var(--muted);
-    font-size: 13px;
-    text-align: center;
-}
-
-.bell-item {
-    padding: 12px 16px;
-    border-bottom: 1px solid #242424;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    cursor: default;
-}
-.bell-item:last-child { border-bottom: none; }
-.bell-item.unread { background: rgba(100,100,255,0.05); }
-
-.bell-item-title { font-size: 13px; font-weight: 600; }
-.bell-item-body  { font-size: 12px; color: var(--muted); }
-.bell-item-ts    { font-size: 11px; color: #555; margin-top: 2px; }
-
 /* ── Alert modal ─────────────────────────────── */
 .modal-overlay {
     position: fixed;
@@ -2103,6 +2014,7 @@ tr.drag-over   { background: var(--bg-hover); outline: 1px dashed var(--accent);
 }
 .perf-pos-row:last-child { border-bottom: none; }
 .perf-pos-row:hover { background: var(--bg-hover); }
+.perf-pos-row.perf-search-highlight { background: #1e2a2a; }
 
 .perf-pos-info {
     display: flex;
@@ -2210,6 +2122,7 @@ tr.drag-over   { background: var(--bg-hover); outline: 1px dashed var(--accent);
     transition: border-color 0.2s;
 }
 .plan-card:hover { border-color: #333; }
+.plan-card.plan-search-highlight { border-color: var(--accent); }
 
 .plan-card-header {
     display: flex;
@@ -2755,6 +2668,7 @@ tr.drag-over   { background: var(--bg-hover); outline: 1px dashed var(--accent);
 }
 .tx-table tbody tr:hover { background: #0e0e0e; }
 .tx-table tbody tr:last-child { border-bottom: none; }
+.tx-table tbody tr.tx-search-highlight { background: #1e2a2a; }
 
 .tx-table td { padding: 10px 12px; vertical-align: middle; }
 .tx-table td.num { text-align: right; font-variant-numeric: tabular-nums; }

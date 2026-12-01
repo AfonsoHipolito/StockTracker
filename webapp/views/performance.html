@@ -70,8 +70,83 @@ const sign    = v => v >= 0 ? '+' : '−';
 const cls     = v => v >= 0 ? 'up' : 'down';
 const arrow   = v => v >= 0 ? '▲' : '▼';
 
+let positions = [];
+
+// ── Pesquisa local (performance) ────────────────────────────────────────────
+(function initPerformanceSearch() {
+    const input = document.getElementById('nav-search-input');
+    const drop  = document.getElementById('search-dropdown');
+    if (!input || !drop) return;
+
+    input.placeholder = t('perf.search_placeholder');
+
+    let highlightedEl = null;
+    function clearHighlight() {
+        if (highlightedEl) { highlightedEl.classList.remove('perf-search-highlight'); highlightedEl = null; }
+    }
+
+    function showResults(q) {
+        drop.innerHTML = '';
+        if (!q) { drop.classList.add('hidden'); clearHighlight(); return; }
+
+        const hits = positions.filter(p =>
+            (p.name || '').toLowerCase().includes(q) ||
+            (p.ticker || '').toLowerCase().includes(q) ||
+            (p.isin || '').toLowerCase().includes(q)
+        );
+
+        if (!hits.length) {
+            drop.innerHTML = `<div class="search-loading">${t('pf.no_results')}</div>`;
+            drop.classList.remove('hidden');
+            return;
+        }
+
+        drop.innerHTML = hits.slice(0, 6).map(p => `
+            <div class="search-result search-result-local" data-id="${p.isin}">
+                <div class="search-result-info">
+                    <span class="search-result-ticker">${p.ticker || p.isin}</span>
+                    <span class="search-result-name">${p.name}</span>
+                </div>
+            </div>
+        `).join('');
+        drop.classList.remove('hidden');
+
+        drop.querySelectorAll('.search-result-local').forEach(row => {
+            row.addEventListener('click', () => {
+                const id = row.dataset.id;
+                drop.classList.add('hidden');
+                input.value = '';
+                clearHighlight();
+
+                let target = null;
+                document.querySelectorAll('.perf-pos-row[data-id]').forEach(el => { if (el.dataset.id === id) target = el; });
+                if (!target) return;
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                target.classList.add('perf-search-highlight');
+                highlightedEl = target;
+                setTimeout(clearHighlight, 2000);
+            });
+        });
+    }
+
+    let debounce;
+    input.addEventListener('input', () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => showResults(input.value.trim().toLowerCase()), 200);
+    });
+
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { drop.classList.add('hidden'); input.value = ''; clearHighlight(); }
+    });
+
+    document.addEventListener('click', e => {
+        if (!document.getElementById('nav-search-wrap')?.contains(e.target)) {
+            drop.classList.add('hidden');
+        }
+    });
+})();
+
 async function init() {
-    let positions = [];
     try {
         positions = await fetch('/api/data/positions.json').then(r => r.json());
     } catch { return; }
@@ -203,7 +278,7 @@ function renderPositions(positions) {
             : `${sign(p.pnlPct)}${fmt2(Math.abs(p.pnlPct))} %`;
 
         return `
-        <div class="perf-pos-row">
+        <div class="perf-pos-row" data-id="${p.isin}">
             <div class="stock-icon" style="background:${p.bg};font-size:9px;width:38px;height:38px;border-radius:8px;flex-shrink:0">${ticker6}</div>
             <div class="perf-pos-info">
                 <span class="perf-pos-name">${p.name}</span>
