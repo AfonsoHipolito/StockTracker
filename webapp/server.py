@@ -5,6 +5,7 @@ import csv
 import http.server
 import io
 import json
+import os
 import re
 import socketserver
 import sqlite3
@@ -21,7 +22,11 @@ import yfinance as yf
 sys.stdout.reconfigure(line_buffering=True)
 
 ROOT    = Path(__file__).parent
-DB_PATH = ROOT / 'db' / 'stocktracker.db'
+# Configuração por variáveis de ambiente (no computador ficam os valores por defeito;
+# no servidor, o serviço systemd define-as — ver deploy/stocktracker.service).
+DB_PATH = Path(os.environ.get('STOCKTRACKER_DB') or ROOT / 'db' / 'stocktracker.db')
+HOST    = os.environ.get('STOCKTRACKER_HOST', '')        # '' = todas as interfaces
+PORT    = int(os.environ.get('STOCKTRACKER_PORT', '8080'))
 
 # Ficheiros que aceitam escrita via POST /api/data/<nome> (substituem o antigo ficheiro por
 # inteiro, tal como acontecia com os JSON). 'history.json' fica de fora propositadamente —
@@ -45,6 +50,7 @@ def get_conn():
 
 def init_db_if_needed():
     """Cria as tabelas a partir de schema.sql se a BD ainda não existir (clone novo)."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     try:
         row = conn.execute(
@@ -1346,7 +1352,7 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == '__main__':
     init_db_if_needed()
-    port = 8080
-    print(f"Stock Tracker — http://localhost:{port}")
+    print(f"Stock Tracker — http://{HOST or 'localhost'}:{PORT}")
+    print(f"  Base de dados: {DB_PATH}")
     print(f"  Cache TTL: {CACHE_TTL//60} min | Mercado: {'🟢 Aberto' if market_open() else '🔴 Fechado'}")
-    ThreadedHTTPServer(('', port), Handler).serve_forever()
+    ThreadedHTTPServer((HOST, PORT), Handler).serve_forever()

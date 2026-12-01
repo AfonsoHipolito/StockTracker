@@ -1,0 +1,30 @@
+[Unit]
+Description=StockTracker (portfolio de investimentos)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=stocktracker
+Group=stocktracker
+WorkingDirectory=/srv/apps/stocktracker/app/webapp
+Environment=STOCKTRACKER_DB=/srv/apps/stocktracker/data/stocktracker.db
+Environment=STOCKTRACKER_HOST=127.0.0.1
+Environment=STOCKTRACKER_PORT=8080
+Environment=XDG_CACHE_HOME=/var/cache/stocktracker
+Environment=PYTHONUNBUFFERED=1
+CacheDirectory=stocktracker
+ExecStart=/srv/apps/stocktracker/venv/bin/python /srv/apps/stocktracker/app/webapp/server.py
+Restart=on-failure
+RestartSec=10
+
+# Limites e proteções: a app só escreve na pasta de dados e não pode
+# deixar o Pi 2 (1 GB de RAM) sem memória.
+MemoryMax=450M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/apps/stocktracker/data
+
+[Install]
+WantedBy=multi-user.target
