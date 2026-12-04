@@ -1178,15 +1178,44 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception as exc:
                 print(f"  yfinance cashflow: ERRO {exc}")
 
+            # Desde finais de 2026 o Yahoo deixou de devolver as séries anuais de EPS e de
+            # número médio de ações. Nesse caso usa-se o número de ações do balanço (fim do
+            # ano) e o EPS calcula-se a partir do resultado líquido para os acionistas.
+            shares_by_year = {}
+            try:
+                bs = ticker_obj.balance_sheet
+                if bs is not None and not bs.empty:
+                    for label in ('Ordinary Shares Number', 'Share Issued'):
+                        if label in bs.index:
+                            for col in bs.columns:
+                                n = _safe_num(bs.loc[label, col])
+                                if n:
+                                    shares_by_year.setdefault(int(col.year), n)
+            except Exception as exc:
+                print(f"  yfinance balance sheet (ações): ERRO {exc}")
+
+            def first_num(col, labels):
+                for label in labels:
+                    if label in inc.index:
+                        v = _safe_num(inc.loc[label, col])
+                        if v is not None:
+                            return v
+                return None
+
             rows = []
             for col in inc.columns:
-                eps     = _safe_num(inc.loc['Diluted EPS', col])      if 'Diluted EPS' in inc.index else None
-                revenue = _safe_num(inc.loc['Total Revenue', col])    if 'Total Revenue' in inc.index else None
-                shares  = _safe_num(inc.loc['Diluted Average Shares', col]) if 'Diluted Average Shares' in inc.index else None
+                year    = int(col.year)
+                revenue = first_num(col, ('Total Revenue',))
+                shares  = first_num(col, ('Diluted Average Shares', 'Basic Average Shares')) or shares_by_year.get(year)
+                eps     = first_num(col, ('Diluted EPS', 'Basic EPS'))
+                if eps is None and shares:
+                    net_income = first_num(col, ('Diluted NI Availto Com Stockholders', 'Net Income Common Stockholders'))
+                    eps = net_income / shares if net_income is not None else None
                 sales_per_share = revenue / shares if revenue is not None and shares else None
-                year = int(col.year)
                 fcf = fcf_by_year.get(year)
                 fcf_per_share = fcf / shares if fcf is not None and shares else None
+                if eps is None and sales_per_share is None and fcf_per_share is None:
+                    continue  # ano sem dados (o Yahoo devolve muitas vezes uma coluna antiga vazia)
                 rows.append({
                     'year':                 year,
                     'eps':                  round(eps * fx_rate, 4) if eps is not None else None,
