@@ -1,6 +1,6 @@
 # StockTracker no telemóvel (APK Android) — desenho
 
-Data: 2026-12-04 · Estado: para aprovação
+Data: 2026-12-04 · Estado: aprovado (desenho e esboços do telemóvel)
 
 ## Intenção
 
@@ -88,6 +88,7 @@ Projeto Android mínimo em `android/`, em Kotlin, com uma única Activity e uma 
 
 - Só ele usa a app: uma conta e uma carteira.
 - Acesso fechado, pela abordagem A (Tailscale + APK).
+- A interface para o telemóvel entra já, só na Carteira e na Análise, como nos esboços aprovados.
 
 ## Decisões minhas (o Orlando pode mudar)
 
@@ -101,6 +102,29 @@ Projeto Android mínimo em `android/`, em Kotlin, com uma única Activity e uma 
 - O nome do pacote Android, as versões de SDK e Gradle, e o aspeto do ecrã de configuração.
 - Se o passo do Tailscale fica dentro do instalador ou num script à parte.
 
-## Em aberto (decisão do Orlando)
+### 5. Interface pensada para o telemóvel
 
-- **Adaptar as páginas ao telemóvel.** Hoje só a Análise tem algumas regras para ecrãs estreitos. As outras páginas vão aparecer como no computador, reduzidas, e com zoom. Falta decidir se a adaptação entra neste trabalho ou fica para depois.
+**Decidido pelo Orlando:** a adaptação entra já neste trabalho. O telemóvel de referência é o Nothing Phone (3a): ecrã de 6,77″, 1080 × 2392 px, AMOLED a 120 Hz, cerca de 412 × 915 px de página no browser. No telemóvel só usa duas páginas, por esta ordem de importância:
+
+1. **Carteira** (`portfolio.html`), nas abas Ativos e Posições.
+2. **Análise** (`analysis.html`).
+
+As outras páginas não aparecem no telemóvel.
+
+Os esboços aprovados estão no canvas "StockTracker no telemóvel — esboços" (https://claude.ai/artifact/G5jrp5uEqGqna41XfwLKSv; 4 ecrãs, com dados reais):
+
+- **Carteira · Ativos:** título e botão de preços em cima. Gráfico circular com o valor total e o resultado no centro, legenda das categorias por baixo, abas Ativos | Posições. Depois a lista agrupada por categoria: cada grupo abre e fecha, e o maior vem aberto. Linhas de 64 px com o símbolo, o nome, as unidades, o valor e o resultado.
+- **Carteira · Posições:** o mesmo topo. Uma linha "Desde o início" que leva ao Desempenho, um botão para ordenar, filtros por categoria que deslizam para o lado, e a lista simples ordenada por valor.
+- **Análise · lista:** título e botão "+ Nova", pesquisa, filtros Favoritas e Todas, e cartões com os indicadores principais a cores (saúde, P/E, PEG, P/S).
+- **Análise · detalhe:** voltar, símbolo, atualizar e favorito. O preço. Os 6 indicadores de valorização em quadrados de 3 colunas, com "Cara", "Justa" ou "Barata". A saúde financeira como lista de 6 verificações. Os campos de dados e histórico ficam fechados num botão "Dados e histórico" no fundo.
+- **Navegação:** barra fixa em baixo com Carteira e Análise.
+
+**Como se constrói** (decisões minhas):
+- **As mesmas páginas, com regras para ecrãs estreitos** (`@media (max-width: 600px)`) e pequenos ajustes de JavaScript. Não se fazem páginas à parte: o browser do telemóvel e o APK veem o mesmo, e o computador fica como está.
+- **No ecrã estreito, a barra de navegação de cima dá lugar à barra de baixo.** A barra de baixo respeita a zona de gestos do Android (`env(safe-area-inset-bottom)`).
+- **Toques:** zonas de toque com 44 px ou mais, e nenhuma ação que só funcione a passar o rato por cima.
+- **No ecrã estreito, o gráfico da Carteira deixa de ter as etiquetas à volta e passa a ter a legenda por baixo.**
+
+## Erros encontrados pelo caminho
+
+- **Unidades do ouro:** aparecem como ×1,4269960000000002. É um arredondamento das atualizações de 4 de dezembro. A app deve mostrar as unidades com até 6 casas decimais.
