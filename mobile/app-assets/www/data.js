@@ -1,0 +1,81 @@
+// Lê o ficheiro stocktracker.db (SQLite) com o sql.js e devolve os dados no mesmo
+// formato que o server.py entrega ao browser (camelCase).
+(function (root) {
+    'use strict';
+
+    function rows(db, sql, params) {
+        const stmt = db.prepare(sql);
+        try {
+            if (params) stmt.bind(params);
+            const out = [];
+            while (stmt.step()) out.push(stmt.getAsObject());
+            return out;
+        } finally {
+            stmt.free();
+        }
+    }
+
+    function hasTable(db, name) {
+        return rows(db, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", [name]).length > 0;
+    }
+
+    function readPositions(db) {
+        return rows(db, 'SELECT * FROM positions').map(r => ({
+            isin: r.isin, type: r.type, name: r.name, ticker: r.ticker || '',
+            units: r.units, avgBuyPrice: r.avg_buy_price, currentPrice: r.current_price,
+            investedAmount: r.invested_amount, annualReturn: r.annual_return,
+            investmentMonths: r.investment_months, startDate: r.start_date,
+            finalizado: !!r.finalizado, reinvest: !!r.reinvest,
+        }));
+    }
+
+    function readStocks(db) {
+        if (!hasTable(db, 'analysis_stocks')) return [];
+        const hist = {};
+        if (hasTable(db, 'analysis_history')) {
+            rows(db, 'SELECT * FROM analysis_history ORDER BY year').forEach(h => {
+                (hist[h.stock_id] = hist[h.stock_id] || []).push({
+                    year: h.year, eps: h.eps, salesPerShare: h.sales_per_share,
+                    freeCashFlowPerShare: h.free_cash_flow_per_share,
+                });
+            });
+        }
+        return rows(db, 'SELECT * FROM analysis_stocks').map(s => ({
+            id: s.id, ticker: s.ticker || '', name: s.name || '', price: s.price, eps: s.eps,
+            epsNextY: s.eps_next_y, salesPerShare: s.sales_per_share, dividendYield: s.dividend_yield,
+            manualGrowth: s.manual_growth, roe: s.roe, profitMargin: s.profit_margin,
+            operMargin: s.oper_margin, grossMargin: s.gross_margin,
+            currentAssets: s.current_assets, currentLiabilities: s.current_liabilities,
+            debtToEquity: s.debt_to_equity, interested: !!s.interested,
+            fxWarning: s.fx_warning || '', history: hist[s.id] || [],
+        }));
+    }
+
+    // Data dos dados: o último registo diário do histórico da carteira.
+    function readDataDate(db) {
+        if (!hasTable(db, 'history_snapshots')) return null;
+        const r = rows(db, 'SELECT MAX(date) AS d FROM history_snapshots');
+        return r.length && r[0].d ? r[0].d : null;
+    }
+
+    // Lança um Error com mensagem em português se o ficheiro não for uma BD da StockTracker.
+    function readDatabase(SQL, bytes) {
+        let db;
+        try {
+            db = new SQL.Database(bytes);
+            if (!hasTable(db, 'positions')) throw new Error('not-stocktracker');
+        } catch (e) {
+            if (db) db.close();
+            throw new Error('Este ficheiro não é uma base de dados da StockTracker (stocktracker.db).');
+        }
+        try {
+            return { positions: readPositions(db), stocks: readStocks(db), dataDate: readDataDate(db) };
+        } finally {
+            db.close();
+        }
+    }
+
+    const api = { readDatabase };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else root.StockData = api;
+})(typeof window !== 'undefined' ? window : globalThis);

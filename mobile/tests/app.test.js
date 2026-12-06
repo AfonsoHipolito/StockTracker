@@ -1,0 +1,109 @@
+// Testes da app do telemóvel. Correr com:  cd mobile && npm test
+// Usam uma base de dados sintética criada a partir de webapp/db/schema.sql (sem dados reais).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const initSqlJs = require('sql.js');
+const Calc = require('../app-assets/www/calc.js');
+const { readDatabase } = require('../app-assets/www/data.js');
+
+const SCHEMA = fs.readFileSync(path.join(__dirname, '../../webapp/db/schema.sql'), 'utf8');
+
+async function sampleDbBytes() {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    db.exec(SCHEMA);
+    db.exec(`
+        INSERT INTO positions (isin,type,name,ticker,units,avg_buy_price,current_price) VALUES
+          ('IE00BK5BQT80','etf','FTSE All-World (Acc)','VWCE',10,150,170),
+          ('IE0003Z9E2Y3','etf','Global X Copper Miners','4COP',20,50,40),
+          ('US02079K3059','stock','Alphabet','GOOGL',2,250,300);
+        INSERT INTO positions (isin,type,name,ticker,invested_amount,annual_return,start_date,finalizado) VALUES
+          ('wecity-1','realestate','WeCity','WECITY',500,11.5,'2026-01-31',0);
+        INSERT INTO history_snapshots (date) VALUES ('2026-12-03'),('2026-12-04');
+        INSERT INTO analysis_stocks (id,ticker,name,price,eps,eps_next_y,sales_per_share,dividend_yield,
+            oper_margin,current_assets,current_liabilities,debt_to_equity,interested,fx_warning)
+          VALUES ('pltr','PLTR','Palantir Technologies Inc.',167.6828,1.4022,2.3673,2.8053,0,
+            45.64,7710415634.56,1084473489.32,0.0199,1,'Dados originais em USD');
+        INSERT INTO analysis_history (stock_id,year,eps,sales_per_share,free_cash_flow_per_share) VALUES
+          ('pltr',2022,-0.1642,0.8375,0.0807),('pltr',2023,0.088,0.9328,0.2922),
+          ('pltr',2024,0.1823,1.1301,0.4501),('pltr',2025,0.6269,1.7264,0.8103);
+        INSERT INTO analysis_stocks (id,ticker,name,price,eps,interested) VALUES ('x','XYZ','Sem dados',10,NULL,0);
+    `);
+    const bytes = db.export();
+    db.close();
+    return { SQL, bytes };
+}
+
+test('lê posições, análises e a data dos dados', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const data = readDatabase(SQL, bytes);
+    assert.strictEqual(data.positions.length, 4);
+    assert.strictEqual(data.dataDate, '2026-12-04');
+    const pltr = data.stocks.find(s => s.id === 'pltr');
+    assert.strictEqual(pltr.interested, true);
+    assert.strictEqual(pltr.history.length, 4);
+    assert.strictEqual(pltr.history[3].freeCashFlowPerShare, 0.8103);
+});
+
+test('recusa um ficheiro que não é da StockTracker', async () => {
+    const SQL = await initSqlJs();
+    const other = new SQL.Database(); other.exec('CREATE TABLE x (a)');
+    const bytes = other.export(); other.close();
+    assert.throws(() => readDatabase(SQL, bytes), /não é uma base de dados da StockTracker/);
+    assert.throws(() => readDatabase(SQL, new Uint8Array([1, 2, 3])), /não é uma base de dados da StockTracker/);
+});
+
+test('valores da carteira iguais à app do computador', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const ps = readDatabase(SQL, bytes).positions.map(p => Calc.computePosition(p, new Date('2026-12-04')));
+    const vwce = ps.find(p => p.ticker === 'VWCE');
+    assert.strictEqual(vwce.total, 1700);
+    assert.strictEqual(vwce.pnl, 200);
+    assert.ok(Math.abs(vwce.pnlPct - 13.3333) < 1e-3);
+    const wecity = ps.find(p => p.ticker === 'WECITY');
+    assert.deepStrictEqual([wecity.total, wecity.pnl], [500, 0]); // pendente: conta o investido
+    const groups = Calc.groupByType(ps);
+    assert.deepStrictEqual(groups.map(g => g.type), ['etf', 'stock', 'realestate']);
+    assert.strictEqual(groups[0].items[0].ticker, 'VWCE');
+    const sum = Calc.summarize(ps);
+    assert.strictEqual(sum.total, 1700 + 800 + 600 + 500);
+    const slices = Calc.chartSlices(groups);
+    assert.ok(Math.abs(slices.reduce((s, x) => s + x.pct, 0) - 100) < 1e-9);
+});
+
+test('carteira vazia não dá erro', () => {
+    assert.deepStrictEqual(Calc.groupByType([]), []);
+    assert.deepStrictEqual(Calc.chartSlices([]), []);
+    assert.strictEqual(Calc.summarize([]).pnlPct, 0);
+});
+
+test('rácios e saúde financeira da PLTR', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const pltr = readDatabase(SQL, bytes).stocks.find(s => s.id === 'pltr');
+    const r = Object.fromEntries(Calc.ratios(pltr).map(x => [x.key, x]));
+    assert.ok(Math.abs(r.pe.value - 119.586) < 0.01);
+    assert.strictEqual(r.pe.verdict, 'bad');
+    assert.ok(Math.abs(r.peg.value - 0.7166) < 0.001);
+    assert.strictEqual(r.peg.verdict, 'good');
+    const score = Calc.healthScore(pltr);
+    assert.deepStrictEqual(score, { good: 6, total: 6 });
+});
+
+test('ação sem dados não rebenta', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const x = readDatabase(SQL, bytes).stocks.find(s => s.id === 'x');
+    assert.ok(Calc.ratios(x).every(r => r.verdict === null));
+    assert.deepStrictEqual(Calc.healthScore(x), { good: 0, total: 0 });
+});
+
+test('formatação', () => {
+    assert.strictEqual(Calc.fmtUnits(1.4269960000000002), '1,426996');
+    assert.strictEqual(Calc.fmtUnits(200), '200');
+    assert.strictEqual(Calc.fmtEur(12402.05), '12 402,05 €');
+    assert.strictEqual(Calc.fmtSigned(-779.87, 2, ' €'), '−779,87 €');
+    assert.strictEqual(Calc.fmtValue('multiple', 119.586), '119,6×');
+    assert.strictEqual(Calc.fmtSigned(-0.0004, 2, ' €'), '+0,00 €');
+    assert.strictEqual(Calc.fmtValue('plain', 0.7166), '0,72');
+});

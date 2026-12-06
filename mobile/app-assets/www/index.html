@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>StockTracker</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<input type="file" id="db-file" class="visually-hidden" aria-label="Escolher a base de dados">
+
+<main id="view-welcome" class="view welcome" hidden>
+    <img src="icon.png" alt="" width="88" height="88">
+    <h1>StockTracker</h1>
+    <p>Para ver a tua carteira, abre o ficheiro <strong>stocktracker.db</strong> que copiaste para o telemóvel.</p>
+    <button type="button" class="btn-primary" data-action="open-db">Abrir base de dados</button>
+    <p class="muted small">Os dados ficam só neste telemóvel. Para atualizar, abre um ficheiro mais recente.</p>
+</main>
+
+<main id="view-carteira" class="view" hidden>
+    <header class="top">
+        <h1>Carteira</h1>
+        <button type="button" class="pill-btn" data-action="open-db" aria-label="Abrir uma base de dados mais recente">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#00c096" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
+            <span id="data-date"></span>
+        </button>
+    </header>
+    <section class="chart-area">
+        <div class="donut" id="donut"></div>
+        <div class="legend" id="legend"></div>
+    </section>
+    <div class="segmented" role="tablist" aria-label="Vista da carteira">
+        <button type="button" role="tab" id="tab-ativos" data-tab="ativos">Ativos</button>
+        <button type="button" role="tab" id="tab-posicoes" data-tab="posicoes">Posições</button>
+    </div>
+    <section id="panel-ativos" class="list-area"></section>
+    <section id="panel-posicoes" class="list-area" hidden>
+        <div class="toolbar">
+            <span id="since-start" class="muted"></span>
+            <button type="button" class="pill-btn" id="sort-btn" aria-label="Mudar a ordenação">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b3b3b3" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 12h5M14 18h3"/></svg>
+                <span id="sort-label">Valor</span>
+            </button>
+        </div>
+        <div class="chips" id="type-filters"></div>
+        <div id="positions-list"></div>
+    </section>
+</main>
+
+<main id="view-analise" class="view" hidden>
+    <header class="top"><h1>Análise</h1></header>
+    <label class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8c8c8c" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input type="search" id="stock-search" placeholder="Procurar ações analisadas" aria-label="Procurar ações analisadas">
+    </label>
+    <div class="chips" id="stock-filters"></div>
+    <div id="stock-cards" class="cards"></div>
+</main>
+
+<main id="view-detalhe" class="view" hidden></main>
+
+<nav class="bottom-nav" id="bottom-nav" aria-label="Navegação principal" hidden>
+    <a href="#carteira" data-nav="carteira">
+        <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v8h8"/></svg></span>
+        Carteira
+    </a>
+    <a href="#analise" data-nav="analise">
+        <span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+        Análise
+    </a>
+</nav>
+
+<div id="toast" class="toast" role="alert" hidden></div>
+
+<script src="vendor/sql-wasm.js"></script>
+<script src="calc.js"></script>
+<script src="data.js"></script>
+<script src="storage.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

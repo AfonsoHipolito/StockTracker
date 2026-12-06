@@ -34,3 +34,12 @@ webapp/db/json-bds/
 # ── Fora da webapp (versão antiga e notas pessoais) ──────────────────────
 /app/
 new-versions.txt
+
+# Android / app do telemóvel
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+mobile/node_modules/
