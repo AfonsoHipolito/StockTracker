@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const initSqlJs = require('sql.js');
 const Calc = require('../app-assets/www/calc.js');
-const { readDatabase } = require('../app-assets/www/data.js');
+const { readDatabase, setFavorite, deleteStock } = require('../app-assets/www/data.js');
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, '../../webapp/db/schema.sql'), 'utf8');
 
@@ -127,4 +127,19 @@ test('o gráfico acompanha o que está aberto ou filtrado', async () => {
     assert.deepStrictEqual([filt.title, filt.sum.total], ['Ações', 600]);
     const nofilt = Calc.chartView(groups, { tab: 'posicoes', openTypes: ['etf'] });
     assert.strictEqual(nofilt.title, 'Valor total');
+});
+
+test('favoritar, tirar das favoritas e apagar uma análise', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    let b = setFavorite(SQL, bytes, 'pltr', false);
+    assert.strictEqual(readDatabase(SQL, b).stocks.find(s => s.id === 'pltr').interested, false);
+    b = setFavorite(SQL, b, 'x', true);
+    assert.strictEqual(readDatabase(SQL, b).stocks.find(s => s.id === 'x').interested, true);
+    b = deleteStock(SQL, b, 'pltr');
+    const data = readDatabase(SQL, b);
+    assert.deepStrictEqual(data.stocks.map(s => s.id), ['x']);
+    assert.strictEqual(data.positions.length, 4); // a carteira não muda
+    const db = new SQL.Database(b);
+    assert.strictEqual(db.exec("SELECT COUNT(*) FROM analysis_history WHERE stock_id='pltr'")[0].values[0][0], 0);
+    db.close();
 });

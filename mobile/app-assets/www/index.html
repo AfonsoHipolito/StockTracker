@@ -27,10 +27,17 @@
         </button>
     </header>
     <section class="chart-area">
-        <div class="donut" id="donut"></div>
+        <div class="donut" id="donut" role="img">
+            <svg width="224" height="224" viewBox="0 0 224 224" aria-hidden="true">
+                <circle cx="112" cy="112" r="88" fill="none" stroke="#121212" stroke-width="22"/>
+                <g id="donut-arcs" transform="rotate(-90 112 112)" fill="none" stroke-width="22"></g>
+            </svg>
+            <div class="donut-center"><span class="label" id="donut-label">Valor total</span>
+                <span class="value" id="donut-value"></span><span class="pnl" id="donut-pnl"></span></div>
+        </div>
         <div class="legend" id="legend"></div>
     </section>
-    <div class="segmented" role="tablist" aria-label="Vista da carteira">
+    <div class="segmented" id="segmented" data-active="ativos" role="tablist" aria-label="Vista da carteira">
         <button type="button" role="tab" id="tab-ativos" data-tab="ativos">Ativos</button>
         <button type="button" role="tab" id="tab-posicoes" data-tab="posicoes">Posições</button>
     </div>
@@ -72,6 +79,15 @@
 </nav>
 
 <div id="toast" class="toast" role="alert" hidden></div>
+
+<div id="sheet" class="sheet" hidden>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <h2 id="sheet-title"></h2>
+        <p id="sheet-text"></p>
+        <div id="sheet-actions" class="sheet-actions"></div>
+    </div>
+</div>
 
 <script src="vendor/sql-wasm.js"></script>
 <script src="calc.js"></script>

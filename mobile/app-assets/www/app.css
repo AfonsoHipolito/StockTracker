@@ -1,3 +1,4 @@
+:root { --dur: 450ms; --dur-fast: 220ms; --ease: cubic-bezier(.2, .8, .2, 1); }
 /* StockTracker no telemóvel — desenhado para o Nothing Phone (3a), ~412 × 915 px. */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -42,9 +43,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .dot { width: 8px; height: 8px; border-radius: 4px; flex-shrink: 0; display: inline-block; }
 
 /* Abas */
-.segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 16px 8px; padding: 4px; border-radius: 14px; background: #121212; }
-.segmented button { height: 40px; border: none; border-radius: 10px; background: none; color: #8c8c8c; font-size: 14px; font-weight: 600; }
-.segmented button[aria-selected="true"] { background: #262626; color: #ffffff; }
+.segmented { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 16px 8px; padding: 4px; border-radius: 14px; background: #121212; }
+.segmented::before { content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 10px; background: #262626; transition: transform var(--dur) var(--ease); }
+.segmented[data-active="posicoes"]::before { transform: translateX(100%); }
+.segmented button { position: relative; height: 40px; border: none; border-radius: 10px; background: none; color: #8c8c8c; font-size: 14px; font-weight: 600; transition: color var(--dur-fast) ease; }
+.segmented button[aria-selected="true"] { color: #ffffff; }
 
 /* Listas */
 .list-area { padding: 0 16px 16px; }
@@ -76,7 +79,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .search input { flex: 1; min-width: 0; background: none; border: none; color: #ffffff; font-size: 15px; outline: none; }
 .search input::-webkit-search-cancel-button { filter: invert(0.6); }
 .cards { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
-.card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: #0d0d0d; border: 1px solid #1a1a1a; color: #ffffff; text-decoration: none; }
+.card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: #0d0d0d; border: 1px solid #1a1a1a; color: #ffffff; text-decoration: none; }
 .card:active { background: #151515; }
 .card .line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .card .who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -129,7 +132,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .bottom-nav a[aria-current="page"] { color: #ffffff; }
 .bottom-nav a[aria-current="page"] .ico { background: #1d2f40; color: #7cbcf2; }
 
-.toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); padding: 14px 16px; border-radius: 14px; background: #2d0f0f; color: #ffd6d6; font-size: 14px; line-height: 1.4; z-index: 20; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); padding: 14px 16px; border-radius: 14px; font-size: 14px; line-height: 1.4; z-index: 30; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.toast-error { background: #2d0f0f; color: #ffd6d6; }
+.toast-ok { background: #0f2a22; color: #c9f5e7; }
 
 /* Cartões da Análise (v2): avatar, nome, preço e saúde; indicadores em 4 colunas */
 .list-title { display: flex; align-items: center; gap: 8px; margin: 8px 2px 0; font-size: 13px; font-weight: 600; color: #8c8c8c; letter-spacing: 0.4px; text-transform: uppercase; }
@@ -145,3 +150,58 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .mv { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t-good { color: #3fe0b5; } .t-neutral { color: #f7c24d; } .t-bad { color: #ff8080; } .t-none { color: #5c5c5c; }
 .fav-pill { flex-shrink: 0; height: 28px; padding: 0 10px; margin-right: 8px; border-radius: 14px; background: #2a1e00; color: #f7c24d; font-size: 12px; font-weight: 600; display: flex; align-items: center; }
+
+/* ── Animações ─────────────────────────────────────────────────────────── */
+.arc { transition: stroke-dasharray var(--dur) var(--ease), stroke-dashoffset var(--dur) var(--ease), stroke var(--dur) ease; }
+.group-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur) var(--ease); }
+.group.open > .group-body, .collapsible.open > .group-body { grid-template-rows: 1fr; }
+.group-inner { overflow: hidden; min-height: 0; }
+.group-inner > .row { opacity: 0; transform: translateY(-6px); transition: opacity var(--dur-fast) ease, transform var(--dur) var(--ease); }
+.group.open .group-inner > .row { opacity: 1; transform: none; }
+.chev { display: inline-block; transition: transform var(--dur) var(--ease); transform: rotate(-90deg); }
+.open > .group-head .chev, .open > .toggle .chev { transform: rotate(0deg); }
+.toggle .chev { width: auto; color: #8c8c8c; }
+.chip, .pill-btn, .toggle, .group-head, .bottom-nav a, .bottom-nav .ico, .icon-btn { transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, transform 120ms ease; }
+.chip:active, .pill-btn:active, .toggle:active, .icon-btn:active, .btn-primary:active, .sheet-btn:active { transform: scale(.96); }
+.card { transition: transform 150ms ease, background-color var(--dur-fast) ease; }
+.card:active { transform: scale(.985); }
+.star-btn svg { transition: transform 300ms var(--ease); }
+.star-btn[aria-pressed="true"] svg { transform: scale(1.12); }
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fadeIn var(--dur) ease both; }
+.view-in { animation: rise var(--dur) var(--ease) both; }
+.slide-in { animation: slideIn var(--dur) var(--ease) both; }
+.panel-in { animation: rise var(--dur) var(--ease) both; }
+.list-in > * { animation: rise var(--dur) var(--ease) both; }
+.list-in > *:nth-child(2) { animation-delay: 30ms; } .list-in > *:nth-child(3) { animation-delay: 60ms; }
+.list-in > *:nth-child(4) { animation-delay: 90ms; } .list-in > *:nth-child(5) { animation-delay: 120ms; }
+.list-in > *:nth-child(n+6) { animation-delay: 150ms; }
+.pop-in { animation: pop 300ms var(--ease) both; }
+.slide-in .tile { animation: rise var(--dur) var(--ease) both; animation-delay: calc(var(--i) * 40ms + 80ms); }
+
+/* Cartão inteiro clicável, com o botão ⋯ por cima */
+.card-link { position: absolute; inset: 0; border-radius: 16px; z-index: 0; }
+.card-top, .metrics { position: relative; z-index: 1; pointer-events: none; }
+.card .more { pointer-events: auto; width: 36px; height: 36px; margin: -6px -8px -6px -4px; }
+.card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* Folha de ações */
+.sheet { position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,0); transition: background-color 250ms ease; }
+.sheet.open { background: rgba(0,0,0,.6); }
+.sheet-panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; background: #141414; border-top: 1px solid #222; transform: translateY(100%); transition: transform 280ms var(--ease); }
+.sheet.open .sheet-panel { transform: none; }
+.sheet-grip { display: block; width: 40px; height: 4px; margin: 0 auto 12px; border-radius: 2px; background: #3a3a3a; }
+.sheet h2 { margin: 0 4px 6px; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet p { margin: 0 4px 12px; font-size: 14px; line-height: 1.45; color: #b3b3b3; }
+.sheet-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.sheet-btn { height: 52px; border: none; border-radius: 14px; background: #1f1f1f; color: #ffffff; font-size: 15px; font-weight: 600; transition: transform 120ms ease, background-color var(--dur-fast) ease; }
+.sheet-btn.danger { color: #ff8080; }
+.sheet-btn.cancel { background: none; color: #8c8c8c; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before { animation: none !important; transition: none !important; }
+}

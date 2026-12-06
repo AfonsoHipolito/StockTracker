@@ -75,7 +75,29 @@
         }
     }
 
-    const api = { readDatabase };
+    // Alterações feitas no telemóvel: devolvem os bytes novos do ficheiro.
+    // O modo WAL não grava bem dentro do sql.js, por isso passa ao modo normal antes.
+    function mutate(SQL, bytes, fn) {
+        const db = new SQL.Database(bytes);
+        try {
+            db.exec('PRAGMA journal_mode=DELETE');
+            fn(db);
+            return db.export();
+        } finally {
+            db.close();
+        }
+    }
+    function setFavorite(SQL, bytes, stockId, favorite) {
+        return mutate(SQL, bytes, db => db.run('UPDATE analysis_stocks SET interested=? WHERE id=?', [favorite ? 1 : 0, stockId]));
+    }
+    function deleteStock(SQL, bytes, stockId) {
+        return mutate(SQL, bytes, db => {
+            db.run('DELETE FROM analysis_history WHERE stock_id=?', [stockId]);
+            db.run('DELETE FROM analysis_stocks WHERE id=?', [stockId]);
+        });
+    }
+
+    const api = { readDatabase, setFavorite, deleteStock };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StockData = api;
 })(typeof window !== 'undefined' ? window : globalThis);
