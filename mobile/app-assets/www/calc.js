@@ -67,6 +67,47 @@
             .map(g => ({ type: g.type, label: g.label, color: g.color, value: g.total, pct: total > 0 ? g.total / total * 100 : 0 }));
     }
 
+    // Tons de uma cor: do tom base para mais claro, para distinguir posições da mesma categoria.
+    function shade(hex, i, n) {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+        if (!m || n <= 1) return hex;
+        const t = i / (n - 1) * 0.6; // até 60% em direção ao branco
+        const ch = c => Math.round(parseInt(c, 16) + (255 - parseInt(c, 16)) * t).toString(16).padStart(2, '0');
+        return '#' + ch(m[1]) + ch(m[2]) + ch(m[3]);
+    }
+
+    function positionSlices(items, color, max = 7) {
+        const sorted = items.filter(p => p.total > 0).sort((a, b) => b.total - a.total);
+        const top = sorted.slice(0, max);
+        const rest = sorted.slice(max);
+        const parts = top.map(p => ({ label: p.ticker || p.name, value: p.total }));
+        if (rest.length) parts.push({ label: 'Outros', value: rest.reduce((s, p) => s + p.total, 0) });
+        const total = parts.reduce((s, x) => s + x.value, 0);
+        return parts.map((x, i) => Object.assign(x, { color: shade(color, i, parts.length), pct: total > 0 ? x.value / total * 100 : 0 }));
+    }
+
+    // O que o gráfico mostra, conforme a aba e o que está aberto ou filtrado.
+    //  Ativos:   nada aberto → todas as categorias; uma aberta → as posições dela;
+    //            várias abertas → só essas categorias.
+    //  Posições: sem filtro → todas as categorias; com filtro → as posições dessa categoria.
+    function chartView(groups, { tab = 'ativos', openTypes = [], typeFilter = null } = {}) {
+        const open = new Set(openTypes);
+        const one = type => {
+            const g = groups.find(x => x.type === type);
+            if (!g) return null;
+            return { title: g.label, slices: positionSlices(g.items, g.color), sum: summarize(g.items) };
+        };
+        if (tab === 'posicoes' && typeFilter) return one(typeFilter) || chartView(groups);
+        const chosen = tab === 'ativos' ? groups.filter(g => open.has(g.type)) : [];
+        if (chosen.length === 1) return one(chosen[0].type);
+        const shown = chosen.length ? chosen : groups;
+        return {
+            title: chosen.length ? `${chosen.length} categorias` : 'Valor total',
+            slices: chartSlices(shown),
+            sum: summarize([].concat(...shown.map(g => g.items))),
+        };
+    }
+
     const SORTS = {
         total:  { label: 'Valor',       key: p => p.total },
         pnl:    { label: 'Resultado €', key: p => p.pnl },
@@ -211,7 +252,7 @@
     }
 
     const api = {
-        TYPES, computePosition, summarize, groupByType, chartSlices, SORTS, sortPositions,
+        TYPES, computePosition, summarize, groupByType, chartSlices, chartView, SORTS, sortPositions,
         calcCAGR, growthUsed, calcPE, calcForwardPE, calcPS, calcPEG, calcPEGForward, calcPEGY,
         ratioVerdict, ratios, health, healthScore,
         fmtNum, fmtEur, fmtSigned, fmtUnits, fmtValue,

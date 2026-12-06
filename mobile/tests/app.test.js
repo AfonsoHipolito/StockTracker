@@ -107,3 +107,24 @@ test('formatação', () => {
     assert.strictEqual(Calc.fmtSigned(-0.0004, 2, ' €'), '+0,00 €');
     assert.strictEqual(Calc.fmtValue('plain', 0.7166), '0,72');
 });
+
+test('o gráfico acompanha o que está aberto ou filtrado', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const ps = readDatabase(SQL, bytes).positions.map(p => Calc.computePosition(p, new Date('2026-12-04')));
+    const groups = Calc.groupByType(ps);
+    const all = Calc.chartView(groups, { tab: 'ativos', openTypes: [] });
+    assert.strictEqual(all.title, 'Valor total');
+    assert.strictEqual(all.slices.length, 3);
+    assert.strictEqual(all.sum.total, 3600);
+    const etf = Calc.chartView(groups, { tab: 'ativos', openTypes: ['etf'] });
+    assert.strictEqual(etf.title, 'ETFs');
+    assert.deepStrictEqual(etf.slices.map(s => s.label), ['VWCE', '4COP']);
+    assert.strictEqual(etf.sum.total, 2500);
+    const two = Calc.chartView(groups, { tab: 'ativos', openTypes: ['etf', 'stock'] });
+    assert.strictEqual(two.title, '2 categorias');
+    assert.strictEqual(two.sum.total, 3100);
+    const filt = Calc.chartView(groups, { tab: 'posicoes', typeFilter: 'stock', openTypes: ['etf'] });
+    assert.deepStrictEqual([filt.title, filt.sum.total], ['Ações', 600]);
+    const nofilt = Calc.chartView(groups, { tab: 'posicoes', openTypes: ['etf'] });
+    assert.strictEqual(nofilt.title, 'Valor total');
+});

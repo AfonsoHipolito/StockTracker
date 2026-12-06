@@ -9,7 +9,7 @@
 
     const state = {
         SQL: null, positions: [], groups: [], stocks: [], dataDate: null,
-        tab: 'ativos', sortKey: 'total', typeFilter: null, hiddenTypes: null,
+        tab: 'ativos', sortKey: 'total', typeFilter: null, openTypes: new Set(), loaded: false,
         stockFilter: null, query: '', editOpen: false,
     };
 
@@ -20,8 +20,9 @@
         state.groups = C.groupByType(state.positions);
         state.stocks = data.stocks;
         state.dataDate = data.dataDate;
-        // Só o grupo maior começa aberto.
-        state.hiddenTypes = new Set(state.groups.slice(1).map(g => g.type));
+        // Começa com os grupos fechados: o gráfico mostra a carteira toda.
+        state.openTypes = new Set();
+        state.loaded = true;
         state.typeFilter = null;
         state.stockFilter = state.stocks.some(s => s.interested) ? 'fav' : 'all';
     }
@@ -53,7 +54,8 @@
         return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
     }
 
-    function donut(slices, sum) {
+    function donut(view) {
+        const slices = view.slices, sum = view.sum;
         const r = 88, circ = 2 * Math.PI * r, gap = slices.length > 1 ? 2 : 0;
         let offset = 0;
         const arcs = slices.map(s => {
@@ -66,7 +68,7 @@
         return `<svg width="224" height="224" viewBox="0 0 224 224" role="img" aria-label="Distribuição por categoria: ${esc(aria)}">
             <circle cx="112" cy="112" r="${r}" fill="none" stroke="#121212" stroke-width="22"/>
             <g transform="rotate(-90 112 112)" fill="none" stroke-width="22">${arcs}</g></svg>
-            <div class="donut-center"><span class="label">Valor total</span>
+            <div class="donut-center"><span class="label">${esc(view.title)}</span>
             <span class="value">${C.fmtEur(sum.total)}</span>
             <span class="pnl ${signCls(sum.pnl)}">${arrow(sum.pnl)} ${C.fmtSigned(sum.pnl, 2, ' €')} · ${C.fmtSigned(sum.pnlPct, 2, ' %')}</span></div>`;
     }
@@ -89,11 +91,11 @@
 
     function renderCarteira() {
         const sum = C.summarize(state.positions);
-        const slices = C.chartSlices(state.groups);
+        const view = C.chartView(state.groups, { tab: state.tab, openTypes: [...state.openTypes], typeFilter: state.typeFilter });
         const d = fmtDate(state.dataDate);
         $('data-date').textContent = d ? `Dados de ${d}` : 'Atualizar dados';
-        $('donut').innerHTML = donut(slices, sum);
-        $('legend').innerHTML = slices.map(s => `<span><span class="dot" style="background:${s.color}"></span>${esc(s.label)} ${C.fmtNum(s.pct, 1)} %</span>`).join('');
+        $('donut').innerHTML = donut(view);
+        $('legend').innerHTML = view.slices.map(s => `<span><span class="dot" style="background:${s.color}"></span>${esc(s.label)} ${C.fmtNum(s.pct, 1)} %</span>`).join('');
 
         $('tab-ativos').setAttribute('aria-selected', String(state.tab === 'ativos'));
         $('tab-posicoes').setAttribute('aria-selected', String(state.tab === 'posicoes'));
@@ -105,7 +107,7 @@
             $('positions-list').innerHTML = '<p class="empty">A base de dados não tem posições.</p>';
         } else {
             $('panel-ativos').innerHTML = state.groups.map(g => {
-                const closed = state.hiddenTypes.has(g.type);
+                const closed = !state.openTypes.has(g.type);
                 return `<button type="button" class="group-head" data-group="${g.type}" aria-expanded="${!closed}">
                     <span class="name"><span class="dot" style="background:${g.color}"></span>${esc(g.label)} <span class="count">· ${g.count}</span></span>
                     <span class="meta">${C.fmtEur(g.total)} <span class="pct ${signCls(g.pnl)}">${C.fmtSigned(g.pnlPct, 2, ' %')}</span><span class="chev">${closed ? '▸' : '▾'}</span></span>
@@ -145,17 +147,27 @@
             `<button type="button" class="chip" data-sf="fav" aria-pressed="${state.stockFilter === 'fav'}">★ Favoritas · ${favs}</button>` +
             `<button type="button" class="chip" data-sf="all" aria-pressed="${state.stockFilter === 'all'}">Todas · ${state.stocks.length}</button>`;
         const list = visibleStocks();
-        $('stock-cards').innerHTML = list.length ? list.map(s => {
+        const card = s => {
             const score = C.healthScore(s);
-            const scoreCls = score.total === 0 ? '' : score.good === score.total ? 'good' : score.good >= score.total - 1 ? 'warn' : 'bad';
-            const minis = (score.total ? [`<span class="mini v-${scoreCls}">${score.good}/${score.total} ✓</span>`] : [])
-                .concat(C.ratios(s).filter(r => r.mini && Number.isFinite(r.value)).map(r => `<span class="mini ${vcls(r.verdict)}">${r.label} ${C.fmtValue(r.kind, r.value)}</span>`));
+            const scoreCls = score.total === 0 ? 'none' : score.good === score.total ? 'good' : score.good >= score.total - 1 ? 'warn' : 'bad';
+            const metrics = C.ratios(s).filter(r => r.mini).map(r =>
+                `<span class="metric"><span class="ml">${r.label}</span><span class="mv t-${r.verdict || 'none'}">${C.fmtValue(r.kind, r.value)}</span></span>`).join('');
             return `<a class="card" href="#analise/${encodeURIComponent(s.id)}">
-                <span class="line"><span class="who"><span class="tk">${esc(s.ticker || '—')}</span><span class="cn">${esc(s.name)}</span></span>
-                <span class="pr">${s.interested ? '<span class="star" aria-label="Favorita">★</span> ' : ''}${Number.isFinite(s.price) ? C.fmtEur(s.price) : '—'}</span></span>
-                ${minis.length ? `<span class="minis">${minis.join('')}</span>` : ''}
+                <span class="card-top">
+                    <span class="avatar">${esc((s.ticker || '?').split('.')[0].slice(0, 4))}</span>
+                    <span class="who"><span class="tk">${esc(s.ticker || '—')}</span><span class="cn">${esc(s.name)}</span></span>
+                    <span class="right"><span class="pr">${Number.isFinite(s.price) ? C.fmtEur(s.price) : '—'}</span>
+                        <span class="score v-${scoreCls}">${score.total ? `Saúde ${score.good}/${score.total}` : 'Sem saúde'}</span></span>
+                </span>
+                <span class="metrics">${metrics}</span>
             </a>`;
-        }).join('') : `<p class="empty">${state.stocks.length ? 'Nenhuma ação corresponde.' : 'A base de dados não tem ações analisadas.'}</p>`;
+        };
+        const section = (title, items) => items.length ? `<h2 class="list-title">${title}<span>${items.length}</span></h2>${items.map(card).join('')}` : '';
+        let html;
+        if (!list.length) html = `<p class="empty">${state.stocks.length ? 'Nenhuma ação corresponde.' : 'A base de dados não tem ações analisadas.'}</p>`;
+        else if (state.stockFilter === 'all') html = section('Favoritas', list.filter(s => s.interested)) + section('Outras', list.filter(s => !s.interested));
+        else html = list.map(card).join('');
+        $('stock-cards').innerHTML = html;
     }
 
     function renderDetalhe(id) {
@@ -173,7 +185,7 @@
         <header class="detail-head">
             <a class="icon-btn" href="#analise" aria-label="Voltar à lista">${back}</a>
             <span class="title"><h1>${esc(s.ticker || '—')}</h1><span class="sub">${esc(s.name)}</span></span>
-            ${s.interested ? '<span class="star" aria-label="Favorita">★</span>' : ''}
+            ${s.interested ? '<span class="fav-pill">★ Favorita</span>' : ''}
         </header>
         <div class="price-line"><span class="big">${Number.isFinite(s.price) ? C.fmtEur(s.price) : '—'}</span>${s.fxWarning ? `<span class="muted small">${esc(s.fxWarning)}</span>` : ''}</div>
         <div class="detail-body">
@@ -218,7 +230,7 @@
     }
 
     function route() {
-        if (!state.hiddenTypes) { show('view-welcome'); return; }
+        if (!state.loaded) { show('view-welcome'); return; }
         const parts = location.hash.replace(/^#/, '').split('/');
         if (parts[0] === 'analise' && parts[1]) {
             show('view-detalhe', 'analise');
@@ -243,7 +255,7 @@
         if (t.dataset.tab) { state.tab = t.dataset.tab; renderCarteira(); return; }
         if (t.dataset.group) {
             const g = t.dataset.group;
-            if (state.hiddenTypes.has(g)) state.hiddenTypes.delete(g); else state.hiddenTypes.add(g);
+            if (state.openTypes.has(g)) state.openTypes.delete(g); else state.openTypes.add(g);
             renderCarteira();
             return;
         }

@@ -76,7 +76,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .search input { flex: 1; min-width: 0; background: none; border: none; color: #ffffff; font-size: 15px; outline: none; }
 .search input::-webkit-search-cancel-button { filter: invert(0.6); }
 .cards { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
-.card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: #0d0d0d; border: 1px solid #1a1a1a; color: #ffffff; text-decoration: none; }
+.card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: #0d0d0d; border: 1px solid #1a1a1a; color: #ffffff; text-decoration: none; }
 .card:active { background: #151515; }
 .card .line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .card .who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -130,3 +130,18 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .bottom-nav a[aria-current="page"] .ico { background: #1d2f40; color: #7cbcf2; }
 
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); padding: 14px 16px; border-radius: 14px; background: #2d0f0f; color: #ffd6d6; font-size: 14px; line-height: 1.4; z-index: 20; }
+
+/* Cartões da Análise (v2): avatar, nome, preço e saúde; indicadores em 4 colunas */
+.list-title { display: flex; align-items: center; gap: 8px; margin: 8px 2px 0; font-size: 13px; font-weight: 600; color: #8c8c8c; letter-spacing: 0.4px; text-transform: uppercase; }
+.list-title span { font-weight: 400; }
+.card-top { display: flex; align-items: center; gap: 12px; }
+.avatar { width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; background: #10253a; color: #7cbcf2; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.card .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.card .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.score { height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 600; display: flex; align-items: center; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid #1a1a1a; }
+.metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ml { font-size: 11px; color: #8c8c8c; }
+.mv { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-good { color: #3fe0b5; } .t-neutral { color: #f7c24d; } .t-bad { color: #ff8080; } .t-none { color: #5c5c5c; }
+.fav-pill { flex-shrink: 0; height: 28px; padding: 0 10px; margin-right: 8px; border-radius: 14px; background: #2a1e00; color: #f7c24d; font-size: 12px; font-weight: 600; display: flex; align-items: center; }
