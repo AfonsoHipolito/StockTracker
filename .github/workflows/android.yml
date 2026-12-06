@@ -63,8 +63,12 @@ jobs:
           name: StockTracker-apk
           path: out/StockTracker.apk
 
+      # Cada construção fica numa Release (o APK não leva dados pessoais).
       - name: Publicar na Release
-        if: startsWith(github.ref, 'refs/tags/android-v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('android-v1.0.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          name: StockTracker Android ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('1.0.{0}', github.run_number) }}
+          body: App Android só de leitura. Abre o ficheiro stocktracker.db copiado para o telemóvel.
           files: out/StockTracker.apk
