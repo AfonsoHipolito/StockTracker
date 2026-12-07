@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const initSqlJs = require('sql.js');
 const Calc = require('../app-assets/www/calc.js');
-const { readDatabase, setFavorite, deleteStock, updatePrices } = require('../app-assets/www/data.js');
+const { readDatabase, setFavorite, deleteStock, updatePrices, saveStock } = require('../app-assets/www/data.js');
 const Prices = require('../app-assets/www/prices.js');
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, '../../webapp/db/schema.sql'), 'utf8');
@@ -173,4 +173,85 @@ test('sem internet: erros em vez de preços, nada muda', async () => {
     const res = await Prices.refreshPrices(readDatabase(SQL, bytes).positions, async () => { throw new Error('Unable to resolve host'); });
     assert.deepStrictEqual(res.prices, {});
     assert.strictEqual(Object.keys(res.errors).length, 3);
+});
+
+const Fund = require('../app-assets/www/fundamentals.js');
+// Respostas do Yahoo (formato real, valores da PLTR em USD)
+const ts = series => JSON.stringify({ timeseries: { result: Object.entries(series).map(([type, vals]) => ({ meta: { type: [type] }, [type]: vals.map(([d, v]) => ({ asOfDate: d, reportedValue: { raw: v } })) })) } });
+const PLTR_TS = ts({
+    annualTotalRevenue: [['2023-12-31', 2225012000], ['2024-12-31', 2865507000], ['2025-12-31', 4475446000]],
+    annualNetIncomeCommonStockholders: [['2023-12-31', 209825000], ['2024-12-31', 462190000], ['2025-12-31', 1625033000]],
+    annualFreeCashFlow: [['2023-12-31', 697069000], ['2024-12-31', 1141231000], ['2025-12-31', 2100591000]],
+    annualOrdinarySharesNumber: [['2023-12-31', 2210000000], ['2024-12-31', 2340000000], ['2025-12-31', 2370000000]],
+    annualCurrentAssets: [['2025-12-31', 8358174000]], annualCurrentLiabilities: [['2025-12-31', 1175000000]],
+    quarterlyOrdinarySharesNumber: [['2026-09-30', 2380000000]], quarterlyStockholdersEquity: [['2026-09-30', 6000000000]],
+    quarterlyTotalDebt: [['2026-09-30', 120000000]],
+    trailingTotalRevenue: [['2026-09-30', 6600000000]], trailingNetIncomeCommonStockholders: [['2026-09-30', 3300000000]],
+    trailingOperatingIncome: [['2026-09-30', 3000000000]], trailingGrossProfit: [['2026-09-30', 5600000000]],
+});
+const PLTR_CHART = JSON.stringify({ chart: { result: [{ meta: { symbol: 'PLTR', currency: 'USD', regularMarketPrice: 180, longName: 'Palantir Technologies Inc.' } }], error: null } });
+const FX = JSON.stringify({ chart: { result: [{ meta: { symbol: 'USDEUR=X', currency: 'EUR', regularMarketPrice: 0.9 } }], error: null } });
+const PLTR_SUMMARY = JSON.stringify({ quoteSummary: { result: [{
+    price: { symbol: 'PLTR', longName: 'Palantir Technologies Inc.', currency: 'USD', regularMarketPrice: { raw: 180 } },
+    summaryDetail: { dividendYield: {} },
+    defaultKeyStatistics: { trailingEps: { raw: 1.52 }, forwardEps: { raw: 2.6 } },
+    financialData: { currentPrice: { raw: 180 }, revenuePerShare: { raw: 3.04 }, returnOnEquity: { raw: 0.4091 }, profitMargins: { raw: 0.5034 },
+        operatingMargins: { raw: 0.4564 }, grossMargins: { raw: 0.8474 }, debtToEquity: { raw: 1.99 } },
+}], error: null } });
+
+function yahoo(answers) {
+    return async url => {
+        for (const [part, body] of Object.entries(answers)) if (url.includes(part)) { if (body instanceof Error) throw body; return body; }
+        throw new Error('sem resposta para ' + url);
+    };
+}
+
+test('analisar ação nova: valores como o PC (quoteSummary), em EUR', async () => {
+    const st = await Fund.fetchFundamentals('pltr', yahoo({ '/chart/PLTR': PLTR_CHART, 'USDEUR': FX, 'timeseries': PLTR_TS, 'quoteSummary': PLTR_SUMMARY }), { now: Date.UTC(2026, 11, 7) });
+    assert.strictEqual(st.source, 'summary');
+    assert.deepStrictEqual([st.ticker, st.name, st.sourceCurrency], ['PLTR', 'Palantir Technologies Inc.', 'USD']);
+    assert.strictEqual(st.price, 162);          // 180 × 0.9
+    assert.strictEqual(st.eps, 1.368);           // 1.52 × 0.9
+    assert.strictEqual(st.epsNextY, 2.34);
+    assert.strictEqual(st.roe, 40.91);
+    assert.strictEqual(st.debtToEquity, 0.0199); // 1.99 % → rácio
+    assert.strictEqual(st.dividendYield, 0);
+    assert.strictEqual(st.currentAssets, round4(8358174000 * 0.9));
+    assert.match(st.fxWarning, /USD, converted to EUR at 0\.900000/);
+    assert.deepStrictEqual(st.history.map(h => h.year), [2023, 2024, 2025]);
+    assert.ok(Math.abs(st.history[2].eps - 1625033000 / 2370000000 * 0.9) < 1e-4);
+});
+function round4(v) { return Math.round(v * 1e4) / 1e4; }
+
+test('analisar ação nova sem sessão do Yahoo: calcula a partir das demonstrações', async () => {
+    const st = await Fund.fetchFundamentals('PLTR', yahoo({ '/chart/PLTR': PLTR_CHART, 'USDEUR': FX, 'timeseries': PLTR_TS, 'quoteSummary': new Error('Invalid Crumb') }));
+    assert.strictEqual(st.source, 'statements');
+    assert.ok(Math.abs(st.eps - 3300000000 / 2380000000 * 0.9) < 1e-4);
+    assert.strictEqual(st.epsNextY, null);
+    assert.strictEqual(st.roe, 55);
+    assert.strictEqual(st.operMargin, 45.45);
+    assert.strictEqual(st.debtToEquity, 0.02);
+});
+
+test('ticker inexistente dá erro', async () => {
+    const bad = JSON.stringify({ chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } } });
+    await assert.rejects(Fund.fetchFundamentals('XXXX', yahoo({ '/chart/': bad, 'timeseries': '{}', 'quoteSummary': '{}' })), /delisted/);
+});
+
+test('pesquisa só devolve ações', () => {
+    const r = Fund.parseSearch({ quotes: [{ symbol: 'PLTR', quoteType: 'EQUITY', longname: 'Palantir', exchDisp: 'NASDAQ' }, { symbol: 'PLTR240119C', quoteType: 'OPTION' }] });
+    assert.deepStrictEqual(r, [{ symbol: 'PLTR', name: 'Palantir', exchange: 'NASDAQ' }]);
+});
+
+test('gravar análise nova e atualizar mantém favorita', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const st = await Fund.fetchFundamentals('PLTR', yahoo({ '/chart/PLTR': PLTR_CHART, 'USDEUR': FX, 'timeseries': PLTR_TS, 'quoteSummary': PLTR_SUMMARY }));
+    const added = saveStock(SQL, bytes, st, { now: new Date('2026-12-07T00:30:00Z') });
+    let s = readDatabase(SQL, added.bytes).stocks.find(x => x.id === added.id);
+    assert.deepStrictEqual([s.ticker, s.price, s.interested, s.history.length], ['PLTR', 162, false, 3]);
+    assert.ok(Calc.healthScore(s).total >= 5);
+    let b = setFavorite(SQL, added.bytes, added.id, true);
+    const refreshed = saveStock(SQL, b, Object.assign({}, st, { price: 170 }), { id: added.id });
+    s = readDatabase(SQL, refreshed.bytes).stocks.find(x => x.id === added.id);
+    assert.deepStrictEqual([s.price, s.interested], [170, true]);
 });

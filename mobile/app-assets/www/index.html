@@ -59,7 +59,9 @@
 </main>
 
 <main id="view-analise" class="view" hidden>
-    <header class="top"><h1>Analysis</h1></header>
+    <header class="top"><h1>Analysis</h1>
+        <a class="btn-new" href="#analise/new"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</a>
+    </header>
     <label class="search">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8c8c8c" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
         <input type="search" id="stock-search" placeholder="Search analysed stocks" aria-label="Search analysed stocks">
@@ -69,6 +71,18 @@
 </main>
 
 <main id="view-detalhe" class="view" hidden></main>
+
+<main id="view-nova" class="view" hidden>
+    <header class="detail-head">
+        <a class="icon-btn" href="#analise" aria-label="Back to list"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+        <span class="title"><h1>New analysis</h1><span class="sub">Search by company name or ticker</span></span>
+    </header>
+    <label class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8c8c8c" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input type="search" id="new-search" placeholder="e.g. Palantir or PLTR" aria-label="Search for a stock" autocomplete="off" autocapitalize="characters" enterkeyhint="search">
+    </label>
+    <div id="new-results" class="results" aria-live="polite"></div>
+</main>
 
 <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation" hidden>
     <a href="#carteira" data-nav="carteira">
@@ -96,6 +110,7 @@
 <script src="calc.js"></script>
 <script src="data.js"></script>
 <script src="prices.js"></script>
+<script src="fundamentals.js"></script>
 <script src="storage.js"></script>
 <script src="ui.js"></script>
 </body>

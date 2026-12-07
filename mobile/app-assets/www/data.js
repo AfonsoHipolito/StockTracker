@@ -105,7 +105,35 @@
         });
     }
 
-    const api = { readDatabase, setFavorite, deleteStock, updatePrices };
+    // Saves fetched fundamentals: a new analysis, or a refresh of an existing one (id given).
+    // A refresh keeps the favourite flag, the manual growth and the creation date.
+    function saveStock(SQL, bytes, stock, { id = null, now = new Date() } = {}) {
+        const stamp = now.toISOString();
+        const stockId = id || 'stock-' + now.getTime();
+        const bytesOut = mutate(SQL, bytes, db => {
+            const v = [stock.ticker, stock.name, stock.price, stock.eps, stock.epsNextY, stock.salesPerShare, stock.dividendYield,
+                stock.roe, stock.profitMargin, stock.operMargin, stock.grossMargin, stock.currentAssets, stock.currentLiabilities,
+                stock.debtToEquity, stock.sourceCurrency, stock.fxRate, stock.fxWarning, stamp];
+            if (id) {
+                db.run(`UPDATE analysis_stocks SET ticker=?, name=?, price=?, eps=?, eps_next_y=?, sales_per_share=?, dividend_yield=?,
+                    roe=?, profit_margin=?, oper_margin=?, gross_margin=?, current_assets=?, current_liabilities=?, debt_to_equity=?,
+                    source_currency=?, fx_rate=?, fx_warning=?, last_fetched_at=? WHERE id=?`, v.concat([id]));
+            } else {
+                db.run(`INSERT INTO analysis_stocks (ticker, name, price, eps, eps_next_y, sales_per_share, dividend_yield,
+                    roe, profit_margin, oper_margin, gross_margin, current_assets, current_liabilities, debt_to_equity,
+                    source_currency, fx_rate, fx_warning, last_fetched_at, id, interested, created_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`, v.concat([stockId, stamp]));
+            }
+            if (stock.history && stock.history.length) {
+                db.run('DELETE FROM analysis_history WHERE stock_id=?', [stockId]);
+                stock.history.forEach(h => db.run('INSERT INTO analysis_history (stock_id, year, eps, sales_per_share, free_cash_flow_per_share) VALUES (?,?,?,?,?)',
+                    [stockId, h.year, h.eps, h.salesPerShare, h.freeCashFlowPerShare]));
+            }
+        });
+        return { bytes: bytesOut, id: stockId };
+    }
+
+    const api = { readDatabase, setFavorite, deleteStock, updatePrices, saveStock };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StockData = api;
 })(typeof window !== 'undefined' ? window : globalThis);

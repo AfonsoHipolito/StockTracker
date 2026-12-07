@@ -324,6 +324,7 @@
     };
     const STAR = filled => `<svg width="22" height="22" viewBox="0 0 24 24" fill="${filled ? '#f0a500' : 'none'}" stroke="${filled ? '#f0a500' : '#b3b3b3'}" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`;
     const TRASH = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#ff8080" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+    const REFRESH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#b3b3b3" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>';
     const MORE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#8c8c8c" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 
     function visibleStocks() {
@@ -393,6 +394,59 @@
         }), reduceMotion ? 0 : 260);
     }
 
+    // ── New analysis / refresh from Yahoo ──────────────────────────────────
+    let searchSeq = 0, searchTimer = null, analysing = false;
+    function renderNewResults(html) { $('new-results').innerHTML = html; }
+
+    function searchStocks(q) {
+        clearTimeout(searchTimer);
+        q = q.trim();
+        if (!q) { renderNewResults(''); return; }
+        if (!window.AndroidNet) { renderNewResults('<p class="empty">Searching only works in the Android app.</p>'); return; }
+        searchTimer = setTimeout(async () => {
+            const mine = ++searchSeq;
+            renderNewResults('<div class="busy"><span class="spinner"></span></div>');
+            try {
+                const results = window.Fundamentals.parseSearch(await nativeFetch(window.Fundamentals.searchUrl(q)));
+                if (mine !== searchSeq) return;
+                const have = new Set(state.stocks.map(s => s.ticker.toUpperCase()));
+                renderNewResults(results.length ? results.map(r => `<button type="button" class="result" data-analyse="${esc(r.symbol)}">
+                    <span class="avatar">${esc(r.symbol.split('.')[0].slice(0, 4))}</span>
+                    <span class="who"><span class="tk">${esc(r.symbol)}</span><span class="cn">${esc(r.name)}</span>${have.has(r.symbol.toUpperCase()) ? '<span class="have">Already in your analyses</span>' : ''}</span>
+                    <span class="ex">${esc(r.exchange)}</span></button>`).join('') : '<p class="empty">No stocks found.</p>');
+                replay($('new-results'), 'list-in');
+            } catch (e) {
+                if (mine === searchSeq) renderNewResults(`<p class="empty">Search failed: ${esc(e.message || e)}. Check your internet connection.</p>`);
+            }
+        }, 350);
+    }
+
+    async function analyse(symbol, existingId) {
+        if (analysing) return;
+        if (!window.AndroidNet) { toast('This only works in the Android app.', 'error'); return; }
+        const existing = existingId ? state.stocks.find(s => s.id === existingId) : state.stocks.find(s => s.ticker.toUpperCase() === symbol.toUpperCase());
+        if (existing && !existingId) { location.hash = '#analise/' + encodeURIComponent(existing.id); toast(`${existing.ticker} is already in your analyses`, 'ok'); return; }
+        analysing = true;
+        const btn = $('refresh-stock');
+        if (existingId && btn) btn.classList.add('spinning');
+        else renderNewResults(`<div class="busy"><span class="spinner"></span>Analysing ${esc(symbol)}…</div>`);
+        try {
+            const stock = await window.Fundamentals.fetchFundamentals(symbol, nativeFetch);
+            const saved = window.StockData.saveStock(state.SQL, state.bytes, stock, { id: existingId || null });
+            await window.Storage.save(saved.bytes);
+            setData(window.StockData.readDatabase(state.SQL, saved.bytes), saved.bytes, { keepView: true });
+            const note = stock.source === 'statements' ? ' (from financial statements)' : '';
+            toast(existingId ? `${stock.ticker} updated${note}` : `${stock.ticker} added${note}`, 'ok');
+            if (existingId) route(); else { $('new-search').value = ''; renderNewResults(''); location.hash = '#analise/' + encodeURIComponent(saved.id); }
+        } catch (e) {
+            const msg = `Could not analyse ${symbol}: ${e && e.message ? e.message : e}`;
+            if (existingId) toast(msg, 'error'); else renderNewResults(`<p class="empty">${esc(msg)}</p>`);
+        } finally {
+            analysing = false;
+            if (btn) btn.classList.remove('spinning');
+        }
+    }
+
     function renderDetalhe(id) {
         const s = state.stocks.find(x => x.id === id);
         const el = $('view-detalhe');
@@ -404,6 +458,7 @@
         <header class="detail-head">
             <a class="icon-btn" href="#analise" aria-label="Back to list">${back}</a>
             <span class="title"><h1>${esc(s.ticker || '—')}</h1><span class="sub">${esc(s.name)}</span></span>
+            <button type="button" class="icon-btn" id="refresh-stock" data-refresh="${esc(s.id)}" aria-label="Refresh data from Yahoo Finance">${REFRESH}</button>
             <button type="button" class="icon-btn star-btn" data-fav="${esc(s.id)}" aria-pressed="${s.interested}" aria-label="${s.interested ? 'Remove from favourites' : 'Add to favourites'}">${STAR(s.interested)}</button>
             <button type="button" class="icon-btn" data-delete="${esc(s.id)}" aria-label="Delete analysis">${TRASH}</button>
         </header>
@@ -447,12 +502,12 @@
     // ── Navegação ───────────────────────────────────────────────────────────
     let currentView = null;
     function show(viewId, nav) {
-        ['view-welcome', 'view-carteira', 'view-analise', 'view-detalhe'].forEach(v => { $(v).hidden = v !== viewId; });
+        ['view-welcome', 'view-carteira', 'view-analise', 'view-detalhe', 'view-nova'].forEach(v => { $(v).hidden = v !== viewId; });
         $('bottom-nav').hidden = viewId === 'view-welcome';
         document.querySelectorAll('.bottom-nav a').forEach(a => {
             if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
-        if (currentView !== viewId) replay($(viewId), viewId === 'view-detalhe' ? 'slide-in' : 'view-in');
+        if (currentView !== viewId) replay($(viewId), viewId === 'view-detalhe' || viewId === 'view-nova' ? 'slide-in' : 'view-in');
         currentView = viewId;
     }
 
@@ -460,7 +515,10 @@
         closeSheet();
         if (!state.loaded) { show('view-welcome'); return; }
         const parts = location.hash.replace(/^#/, '').split('/');
-        if (parts[0] === 'analise' && parts[1]) {
+        if (parts[0] === 'analise' && parts[1] === 'new') {
+            show('view-nova', 'analise');
+            setTimeout(() => $('new-search').focus(), 50);
+        } else if (parts[0] === 'analise' && parts[1]) {
             const entering = currentView !== 'view-detalhe';
             if (entering) state.dataOpen = false;
             if (!renderDetalhe(decodeURIComponent(parts[1]))) return;
@@ -477,7 +535,7 @@
 
     // ── Eventos ─────────────────────────────────────────────────────────────
     document.addEventListener('click', e => {
-        const t = e.target.closest('[data-action],[data-tab],[data-group],[data-type],[data-sf],[data-more],[data-fav],[data-delete],[data-sheet],#sort-btn,#sheet');
+        const t = e.target.closest('[data-action],[data-tab],[data-group],[data-type],[data-sf],[data-more],[data-fav],[data-delete],[data-sheet],[data-analyse],[data-refresh],#sort-btn,#sheet');
         if (!t) return;
         if (t.id === 'sheet') { if (e.target === t) closeSheet(); return; }
         if (t.dataset.sheet) {
@@ -516,6 +574,8 @@
             return;
         }
         if (t.dataset.sf) { if (t.dataset.sf !== state.stockFilter) { state.stockFilter = t.dataset.sf; renderAnalise(true); } return; }
+        if (t.dataset.analyse) { analyse(t.dataset.analyse); return; }
+        if (t.dataset.refresh) { const s = state.stocks.find(x => x.id === t.dataset.refresh); if (s) analyse(s.ticker, s.id); return; }
         const find = id => state.stocks.find(s => s.id === id);
         if (t.dataset.more) { e.preventDefault(); const s = find(t.dataset.more); if (s) stockActions(s); return; }
         if (t.dataset.fav) { const s = find(t.dataset.fav); if (s) toggleFavorite(s); return; }
@@ -546,6 +606,10 @@
 
     $('db-file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) openFile(f); });
     $('stock-search').addEventListener('input', e => { state.query = e.target.value; renderAnalise(false); });
+    $('new-search').addEventListener('input', e => searchStocks(e.target.value));
+    $('new-search').addEventListener('keydown', e => {
+        if (e.key === 'Enter') { const first = document.querySelector('[data-analyse]'); if (first) analyse(first.dataset.analyse); else if (e.target.value.trim()) analyse(e.target.value.trim()); }
+    });
     window.addEventListener('hashchange', () => route());
 
     // ── Arranque ────────────────────────────────────────────────────────────
