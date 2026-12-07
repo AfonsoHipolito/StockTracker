@@ -21,7 +21,7 @@ import androidx.webkit.WebViewAssetLoader
 /**
  * Mostra a app web que vem no APK (assets/www). Os ficheiros são servidos num endereço
  * https local (appassets.androidplatform.net), para o sql.js poder carregar o .wasm e
- * a app guardar a cópia da base de dados no IndexedDB. A app não tem acesso à internet.
+ * a app guardar a cópia da base de dados no IndexedDB. A internet só serve para os preços (NetBridge).
  */
 class MainActivity : ComponentActivity() {
 
@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.BLACK)
             addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        webView.addJavascriptInterface(NetBridge(webView), "AndroidNet")
         setContentView(frame)
 
         // Conteúdo fora da barra de estado e da barra de gestos (Android 15 desenha de ponta a ponta).

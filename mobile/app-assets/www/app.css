@@ -1,5 +1,5 @@
 :root { --dur: 450ms; --dur-fast: 220ms; --ease: cubic-bezier(.2, .8, .2, 1); }
-/* StockTracker no telemóvel — desenhado para o Nothing Phone (3a), ~412 × 915 px. */
+/* StockTracker phone app — designed for the Nothing Phone (3a), ~412 × 915 px. */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -205,3 +205,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* Price refresh */
+.top-actions { display: flex; align-items: center; gap: 2px; margin-right: -10px; }
+.top-actions .icon-btn { width: 40px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill-btn.spinning svg { animation: spin 900ms linear infinite; }
+.pill-btn[aria-busy="true"] { color: #ffffff; border-color: #2f4a63; }
+.toast-warn { background: #2a1e00; color: #ffe7b0; }

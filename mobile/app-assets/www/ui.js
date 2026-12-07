@@ -1,5 +1,5 @@
-// Ecrãs da app do telemóvel: Carteira (Ativos/Posições), Análise (lista e detalhe).
-// As mudanças de estado são animadas: o gráfico, os grupos, as abas, as listas e os ecrãs.
+// Phone app screens: Portfolio (Assets/Positions) and Analysis (list and detail).
+// State changes are animated: the chart, groups, tabs, lists and screens.
 (function () {
     'use strict';
     const C = window.Calc;
@@ -46,11 +46,12 @@
             const bytes = new Uint8Array(await file.arrayBuffer());
             const data = window.StockData.readDatabase(state.SQL, bytes);
             await window.Storage.save(bytes);
+            try { localStorage.removeItem(PRICES_KEY); } catch (err) { /* sem armazenamento */ }
             setData(data, bytes);
             location.hash = '#carteira';
             route(true);
         } catch (e) {
-            toast(e && e.message ? e.message : 'Não foi possível abrir o ficheiro.', 'error');
+            toast(e && e.message ? e.message : 'Could not open the file.', 'error');
         }
     }
 
@@ -63,7 +64,7 @@
             if (message) toast(message, 'ok');
             return true;
         } catch (e) {
-            toast('Não foi possível gravar a alteração: ' + (e && e.message ? e.message : e), 'error');
+            toast('Could not save the change: ' + (e && e.message ? e.message : e), 'error');
             return false;
         }
     }
@@ -78,6 +79,73 @@
         toast.timer = setTimeout(() => { t.hidden = true; }, kind === 'ok' ? 2500 : 5000);
     }
 
+    // ── Prices (Yahoo Finance through the Android app) ───────────────────────
+    const pendingNet = {};
+    let netSeq = 0;
+    window.__netDone = (id, ok, body) => {
+        const p = pendingNet[id];
+        if (!p) return;
+        delete pendingNet[id];
+        if (ok) p.resolve(body); else p.reject(new Error(body || 'Network error'));
+    };
+    function nativeFetch(url) {
+        return new Promise((resolve, reject) => {
+            const id = ++netSeq;
+            pendingNet[id] = { resolve, reject };
+            window.AndroidNet.get(id, url);
+            setTimeout(() => { if (pendingNet[id]) { delete pendingNet[id]; reject(new Error('Timed out')); } }, 20000);
+        });
+    }
+
+    const PRICES_KEY = 'stocktracker.pricesUpdatedAt';
+    const pricesUpdatedAt = () => { try { return Number(localStorage.getItem(PRICES_KEY)) || 0; } catch (e) { return 0; } };
+
+    let refreshing = false;
+    async function refreshPrices() {
+        if (refreshing) return;
+        if (!window.AndroidNet) { toast('Price updates only work in the Android app.', 'error'); return; }
+        refreshing = true;
+        const btn = $('refresh-btn');
+        btn.classList.add('spinning');
+        btn.setAttribute('aria-busy', 'true');
+        $('data-date').textContent = 'Updating…';
+        try {
+            const res = await window.Prices.refreshPrices(state.positions, nativeFetch);
+            const n = Object.keys(res.prices).length;
+            if (!n) throw new Error(Object.values(res.errors)[0] || 'No prices returned');
+            const bytes = window.StockData.updatePrices(state.SQL, state.bytes, res.prices);
+            await window.Storage.save(bytes);
+            setData(window.StockData.readDatabase(state.SQL, bytes), bytes, { keepView: true });
+            try { localStorage.setItem(PRICES_KEY, String(Date.now())); } catch (e) { /* sem armazenamento */ }
+            renderCarteira();
+            const failed = res.total - n;
+            toast(`Prices updated · ${n} of ${res.total}${failed ? ` · ${failed} failed` : ''}`, failed ? 'warn' : 'ok');
+        } catch (e) {
+            renderDataLabel();
+            toast('Could not update prices: ' + (e && e.message ? e.message : e) + '. Check your internet connection.', 'error');
+        } finally {
+            refreshing = false;
+            btn.classList.remove('spinning');
+            btn.removeAttribute('aria-busy');
+        }
+    }
+
+    function renderDataLabel() {
+        const at = pricesUpdatedAt();
+        let text;
+        if (at) {
+            const d = new Date(at), now = new Date();
+            const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            text = d.toDateString() === now.toDateString() ? `Prices ${time}` : `Prices ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+        } else {
+            const d = fmtDate(state.dataDate);
+            text = d ? `Data from ${d}` : 'Update prices';
+        }
+        $('data-date').textContent = text;
+    }
+
+    function openPicker() { $('db-file').value = ''; $('db-file').click(); }
+
     // ── Folha de ações (em baixo) ────────────────────────────────────────────
     function openSheet({ title, text, actions }) {
         const sheet = $('sheet');
@@ -86,7 +154,7 @@
         $('sheet-text').hidden = !text;
         $('sheet-actions').innerHTML = actions.map((a, i) =>
             `<button type="button" class="sheet-btn ${a.danger ? 'danger' : ''}" data-sheet="${i}">${esc(a.label)}</button>`).join('') +
-            '<button type="button" class="sheet-btn cancel" data-sheet="cancel">Cancelar</button>';
+            '<button type="button" class="sheet-btn cancel" data-sheet="cancel">Cancel</button>';
         sheet.hidden = false;
         sheet._actions = actions;
         requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('open')));
@@ -136,13 +204,13 @@
             setTimeout(() => el.remove(), DURATION);
         });
 
-        $('donut').setAttribute('aria-label', 'Distribuição: ' + view.slices.map(s => `${s.label} ${C.fmtNum(s.pct, 1)} %`).join(', '));
+        $('donut').setAttribute('aria-label', 'Allocation: ' + view.slices.map(s => `${s.label} ${C.fmtNum(s.pct, 1)}%`).join(', '));
         const label = $('donut-label');
         if (label.textContent !== view.title) { label.textContent = view.title; replay(label, 'fade-in'); }
         animateCenter(view.sum);
 
         const legend = $('legend');
-        legend.innerHTML = view.slices.map(s => `<span><span class="dot" style="background:${s.color}"></span>${esc(s.label)} ${C.fmtNum(s.pct, 1)} %</span>`).join('');
+        legend.innerHTML = view.slices.map(s => `<span><span class="dot" style="background:${s.color}"></span>${esc(s.label)} ${C.fmtNum(s.pct, 1)}%</span>`).join('');
         replay(legend, 'fade-in');
     }
 
@@ -153,7 +221,7 @@
             $('donut-value').textContent = C.fmtEur(v.total);
             const pnl = $('donut-pnl');
             pnl.className = 'pnl ' + signCls(to.pnl);
-            pnl.textContent = `${arrow(to.pnl)} ${C.fmtSigned(v.pnl, 2, ' €')} · ${C.fmtSigned(v.pnlPct, 2, ' %')}`;
+            pnl.textContent = `${arrow(to.pnl)} ${C.fmtEurSigned(v.pnl)} · ${C.fmtPctSigned(v.pnlPct)}`;
         };
         cancelAnimationFrame(animateCenter.raf);
         if (!DURATION) { paint(to); return; }
@@ -182,11 +250,11 @@
         let sub, pnl;
         if (['realestate', 'bonds'].includes(p.type)) {
             const since = fmtDate(p.startDate);
-            sub = [since ? `desde ${since}` : null, Number.isFinite(p.annualReturn) ? `${C.fmtNum(p.annualReturn, 1)} % a.a.` : null, p.finalizado ? null : 'pendente'].filter(Boolean).join(' · ');
-            pnl = p.finalizado ? `<span class="p ${signCls(p.pnl)}">${arrow(p.pnl)} ${C.fmtSigned(p.pnl, 2, ' €')} · ${C.fmtSigned(p.pnlPct, 2, ' %')}</span>` : '<span class="p muted">—</span>';
+            sub = [since ? `since ${since}` : null, Number.isFinite(p.annualReturn) ? `${C.fmtNum(p.annualReturn, 1)}% p.a.` : null, p.finalizado ? null : 'pending'].filter(Boolean).join(' · ');
+            pnl = p.finalizado ? `<span class="p ${signCls(p.pnl)}">${arrow(p.pnl)} ${C.fmtEurSigned(p.pnl)} · ${C.fmtPctSigned(p.pnlPct)}</span>` : '<span class="p muted">—</span>';
         } else {
             sub = `×${C.fmtUnits(p.units)}${p.reinvest ? ' · ↺' : ''}`;
-            pnl = `<span class="p ${signCls(p.pnl)}">${arrow(p.pnl)} ${C.fmtSigned(p.pnl, 2, ' €')} · ${C.fmtSigned(p.pnlPct, 2, ' %')}</span>`;
+            pnl = `<span class="p ${signCls(p.pnl)}">${arrow(p.pnl)} ${C.fmtEurSigned(p.pnl)} · ${C.fmtPctSigned(p.pnlPct)}</span>`;
         }
         return `<div class="row">${badge}<span class="info"><span class="nm">${esc(p.name)}</span><span class="sub">${esc(sub)}</span></span>
             <span class="val"><span class="v">${C.fmtEur(p.total)}</span>${pnl}</span></div>`;
@@ -198,21 +266,21 @@
             return `<div class="group${open ? ' open' : ''}" data-type-group="${g.type}">
                 <button type="button" class="group-head" data-group="${g.type}" aria-expanded="${open}">
                     <span class="name"><span class="dot" style="background:${g.color}"></span>${esc(g.label)} <span class="count">· ${g.count}</span></span>
-                    <span class="meta">${C.fmtEur(g.total)} <span class="pct ${signCls(g.pnl)}">${C.fmtSigned(g.pnlPct, 2, ' %')}</span><span class="chev" aria-hidden="true">▾</span></span>
+                    <span class="meta">${C.fmtEur(g.total)} <span class="pct ${signCls(g.pnl)}">${C.fmtPctSigned(g.pnlPct)}</span><span class="chev" aria-hidden="true">▾</span></span>
                 </button>
                 <div class="group-body"><div class="group-inner">${g.items.map(rowHtml).join('')}</div></div>
             </div>`;
-        }).join('') : '<p class="empty">A base de dados não tem posições.</p>';
+        }).join('') : '<p class="empty">This database has no positions.</p>';
     }
 
     function renderPositions(animate) {
         const sum = C.summarize(state.positions);
-        $('since-start').innerHTML = `Desde o início <span class="${signCls(sum.pnl)}">${C.fmtSigned(sum.pnlPct, 2, ' %')}</span>`;
+        $('since-start').innerHTML = `Since start <span class="${signCls(sum.pnl)}">${C.fmtPctSigned(sum.pnlPct)}</span>`;
         $('sort-label').textContent = C.SORTS[state.sortKey].label;
-        const chips = [{ type: null, label: `Todos · ${state.positions.length}` }].concat(state.groups.map(g => ({ type: g.type, label: g.label })));
+        const chips = [{ type: null, label: `All · ${state.positions.length}` }].concat(state.groups.map(g => ({ type: g.type, label: g.label })));
         $('type-filters').innerHTML = chips.map(c => `<button type="button" class="chip" data-type="${c.type || ''}" aria-pressed="${state.typeFilter === c.type}">${esc(c.label)}</button>`).join('');
         const list = state.typeFilter ? state.positions.filter(p => p.type === state.typeFilter) : state.positions;
-        $('positions-list').innerHTML = list.length ? C.sortPositions(list, state.sortKey).map(rowHtml).join('') : '<p class="empty">A base de dados não tem posições.</p>';
+        $('positions-list').innerHTML = list.length ? C.sortPositions(list, state.sortKey).map(rowHtml).join('') : '<p class="empty">This database has no positions.</p>';
         if (animate) replay($('positions-list'), 'list-in');
     }
 
@@ -228,8 +296,7 @@
     }
 
     function renderCarteira() {
-        const d = fmtDate(state.dataDate);
-        $('data-date').textContent = d ? `Dados de ${d}` : 'Atualizar dados';
+        renderDataLabel();
         renderGroups();
         renderPositions(false);
         setTab(state.tab, false);
@@ -247,13 +314,13 @@
     }
 
     // ── Análise ─────────────────────────────────────────────────────────────
-    const SHORT = { good: 'Barata', neutral: 'Justa', bad: 'Cara' };
+    const SHORT = { good: 'Cheap', neutral: 'Fair', bad: 'Expensive' };
     const vcls = v => (v ? 'v-' + v : 'v-none');
     const ICON = {
-        good: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3fe0b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-label="Cumpre"><path d="M5 12l5 5 9-10"/></svg>',
-        warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f7c24d" stroke-width="2.6" stroke-linecap="round" aria-label="Quase"><path d="M12 6v8M12 18v.5"/></svg>',
-        bad:  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8080" stroke-width="2.6" stroke-linecap="round" aria-label="Não cumpre"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-        none: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5c5c5c" stroke-width="2.6" stroke-linecap="round" aria-label="Sem dados"><path d="M6 12h12"/></svg>',
+        good: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3fe0b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-label="Pass"><path d="M5 12l5 5 9-10"/></svg>',
+        warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f7c24d" stroke-width="2.6" stroke-linecap="round" aria-label="Close"><path d="M12 6v8M12 18v.5"/></svg>',
+        bad:  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8080" stroke-width="2.6" stroke-linecap="round" aria-label="Fail"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+        none: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5c5c5c" stroke-width="2.6" stroke-linecap="round" aria-label="No data"><path d="M6 12h12"/></svg>',
     };
     const STAR = filled => `<svg width="22" height="22" viewBox="0 0 24 24" fill="${filled ? '#f0a500' : 'none'}" stroke="${filled ? '#f0a500' : '#b3b3b3'}" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`;
     const TRASH = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#ff8080" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -270,8 +337,8 @@
     function renderAnalise(animate) {
         const favs = state.stocks.filter(s => s.interested).length;
         $('stock-filters').innerHTML =
-            `<button type="button" class="chip" data-sf="fav" aria-pressed="${state.stockFilter === 'fav'}">★ Favoritas · ${favs}</button>` +
-            `<button type="button" class="chip" data-sf="all" aria-pressed="${state.stockFilter === 'all'}">Todas · ${state.stocks.length}</button>`;
+            `<button type="button" class="chip" data-sf="fav" aria-pressed="${state.stockFilter === 'fav'}">★ Favourites · ${favs}</button>` +
+            `<button type="button" class="chip" data-sf="all" aria-pressed="${state.stockFilter === 'all'}">All · ${state.stocks.length}</button>`;
         const list = visibleStocks();
         const card = s => {
             const score = C.healthScore(s);
@@ -279,21 +346,21 @@
             const metrics = C.ratios(s).filter(r => r.mini).map(r =>
                 `<span class="metric"><span class="ml">${r.label}</span><span class="mv t-${r.verdict || 'none'}">${C.fmtValue(r.kind, r.value)}</span></span>`).join('');
             return `<div class="card" data-stock="${esc(s.id)}">
-                <a class="card-link" href="#analise/${encodeURIComponent(s.id)}" aria-label="Abrir ${esc(s.ticker)}"></a>
+                <a class="card-link" href="#analise/${encodeURIComponent(s.id)}" aria-label="Open ${esc(s.ticker)}"></a>
                 <span class="card-top">
                     <span class="avatar">${esc((s.ticker || '?').split('.')[0].slice(0, 4))}</span>
                     <span class="who"><span class="tk">${esc(s.ticker || '—')}</span><span class="cn">${esc(s.name)}</span></span>
                     <span class="right"><span class="pr">${Number.isFinite(s.price) ? C.fmtEur(s.price) : '—'}</span>
-                        <span class="score v-${scoreCls}">${score.total ? `Saúde ${score.good}/${score.total}` : 'Sem saúde'}</span></span>
-                    <button type="button" class="icon-btn more" data-more="${esc(s.id)}" aria-label="Opções de ${esc(s.ticker)}">${MORE}</button>
+                        <span class="score v-${scoreCls}">${score.total ? `Health ${score.good}/${score.total}` : 'No health data'}</span></span>
+                    <button type="button" class="icon-btn more" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.ticker)}">${MORE}</button>
                 </span>
                 <span class="metrics">${metrics}</span>
             </div>`;
         };
         const section = (title, items) => items.length ? `<h2 class="list-title">${title}<span>${items.length}</span></h2>${items.map(card).join('')}` : '';
         let html;
-        if (!list.length) html = `<p class="empty">${state.stocks.length ? (state.stockFilter === 'fav' && !state.query ? 'Ainda não tens favoritas.' : 'Nenhuma ação corresponde.') : 'A base de dados não tem ações analisadas.'}</p>`;
-        else if (state.stockFilter === 'all') html = section('Favoritas', list.filter(s => s.interested)) + section('Outras', list.filter(s => !s.interested));
+        if (!list.length) html = `<p class="empty">${state.stocks.length ? (state.stockFilter === 'fav' && !state.query ? 'No favourites yet.' : 'No stocks match.') : 'This database has no analysed stocks.'}</p>`;
+        else if (state.stockFilter === 'all') html = section('Favourites', list.filter(s => s.interested)) + section('Others', list.filter(s => !s.interested));
         else html = list.map(card).join('');
         $('stock-cards').innerHTML = html;
         if (animate) replay($('stock-cards'), 'list-in');
@@ -303,23 +370,23 @@
         openSheet({
             title: `${s.ticker} · ${s.name}`,
             actions: [
-                { label: s.interested ? 'Tirar das favoritas' : 'Adicionar às favoritas', run: () => toggleFavorite(s) },
-                { label: 'Apagar análise', danger: true, run: () => confirmDelete(s, fromDetail) },
+                { label: s.interested ? 'Remove from favourites' : 'Add to favourites', run: () => toggleFavorite(s) },
+                { label: 'Delete analysis', danger: true, run: () => confirmDelete(s, fromDetail) },
             ],
         });
     }
 
     async function toggleFavorite(s) {
         const fav = !s.interested;
-        if (await changeStocks((SQL, b) => window.StockData.setFavorite(SQL, b, s.id, fav), fav ? `${s.ticker} nas favoritas` : `${s.ticker} saiu das favoritas`)) route();
+        if (await changeStocks((SQL, b) => window.StockData.setFavorite(SQL, b, s.id, fav), fav ? `${s.ticker} added to favourites` : `${s.ticker} removed from favourites`)) route();
     }
 
     function confirmDelete(s, fromDetail) {
         setTimeout(() => openSheet({
-            title: `Apagar ${s.ticker}?`,
-            text: 'A análise e o histórico desta ação são apagados da cópia que está neste telemóvel. A app do computador não muda.',
-            actions: [{ label: 'Apagar', danger: true, run: async () => {
-                if (await changeStocks((SQL, b) => window.StockData.deleteStock(SQL, b, s.id), `${s.ticker} apagada`)) {
+            title: `Delete ${s.ticker}?`,
+            text: 'The analysis and history of this stock are deleted from the copy on this phone. The computer app is not changed.',
+            actions: [{ label: 'Delete', danger: true, run: async () => {
+                if (await changeStocks((SQL, b) => window.StockData.deleteStock(SQL, b, s.id), `${s.ticker} deleted`)) {
                     if (fromDetail) location.hash = '#analise'; else route();
                 }
             } }],
@@ -335,41 +402,41 @@
         const fmt2 = v => C.fmtValue('plain', v), pct = v => C.fmtValue('pct', v);
         el.innerHTML = `
         <header class="detail-head">
-            <a class="icon-btn" href="#analise" aria-label="Voltar à lista">${back}</a>
+            <a class="icon-btn" href="#analise" aria-label="Back to list">${back}</a>
             <span class="title"><h1>${esc(s.ticker || '—')}</h1><span class="sub">${esc(s.name)}</span></span>
-            <button type="button" class="icon-btn star-btn" data-fav="${esc(s.id)}" aria-pressed="${s.interested}" aria-label="${s.interested ? 'Tirar das favoritas' : 'Adicionar às favoritas'}">${STAR(s.interested)}</button>
-            <button type="button" class="icon-btn" data-delete="${esc(s.id)}" aria-label="Apagar análise">${TRASH}</button>
+            <button type="button" class="icon-btn star-btn" data-fav="${esc(s.id)}" aria-pressed="${s.interested}" aria-label="${s.interested ? 'Remove from favourites' : 'Add to favourites'}">${STAR(s.interested)}</button>
+            <button type="button" class="icon-btn" data-delete="${esc(s.id)}" aria-label="Delete analysis">${TRASH}</button>
         </header>
         <div class="price-line"><span class="big">${Number.isFinite(s.price) ? C.fmtEur(s.price) : '—'}</span>${s.fxWarning ? `<span class="muted small">${esc(s.fxWarning)}</span>` : ''}</div>
         <div class="detail-body">
             <section>
-                <h2 class="sec-title">VALORIZAÇÃO</h2>
-                <div class="tiles">${rs.map((r, i) => `<div class="tile" style="--i:${i}"><span class="lb">${r.label}</span><span class="vl">${C.fmtValue(r.kind, r.value)}</span><span class="vd ${vcls(r.verdict)}">${r.verdict ? SHORT[r.verdict] : 'Sem dados'}</span></div>`).join('')}</div>
+                <h2 class="sec-title">VALUATION</h2>
+                <div class="tiles">${rs.map((r, i) => `<div class="tile" style="--i:${i}"><span class="lb">${r.label}</span><span class="vl">${C.fmtValue(r.kind, r.value)}</span><span class="vd ${vcls(r.verdict)}">${r.verdict ? SHORT[r.verdict] : 'No data'}</span></div>`).join('')}</div>
             </section>
             <section class="box">
-                <h2 class="sec-title" style="margin-bottom:4px">SAÚDE FINANCEIRA <span class="${score.total && score.good === score.total ? 'up' : ''}">${score.total ? `${score.good}/${score.total}` : '—'}</span></h2>
+                <h2 class="sec-title" style="margin-bottom:4px">FINANCIAL HEALTH <span class="${score.total && score.good === score.total ? 'up' : ''}">${score.total ? `${score.good}/${score.total}` : '—'}</span></h2>
                 ${hs.map(h => `<div class="check">${ICON[h.verdict || 'none']}<span class="lb">${h.label}</span>${h.kind === 'pills'
                     ? `<span class="pills">${h.pills.length ? h.pills.map(p => `<span class="${vcls(p.cls === 'neutral' ? null : p.cls)}">${p.year}</span>`).join('') : '<span class="v-none">—</span>'}</span>`
                     : `<span class="vl">${C.fmtValue(h.kind, h.value)}</span>`}</div>`).join('')}
             </section>
             <div class="collapsible${state.dataOpen ? ' open' : ''}" id="data-section">
-                <button type="button" class="toggle" data-action="toggle-data" aria-expanded="${state.dataOpen}">Dados e histórico <span class="chev" aria-hidden="true">▾</span></button>
+                <button type="button" class="toggle" data-action="toggle-data" aria-expanded="${state.dataOpen}">Data and history <span class="chev" aria-hidden="true">▾</span></button>
                 <div class="group-body"><div class="group-inner">
                 <section class="box" style="margin-top:14px">
                     <dl class="kv">
-                        <dt>EPS (ttm)</dt><dd>${fmt2(s.eps)} €</dd>
-                        <dt>EPS do próximo ano</dt><dd>${fmt2(s.epsNextY)} €</dd>
-                        <dt>Receita por ação</dt><dd>${fmt2(s.salesPerShare)} €</dd>
+                        <dt>EPS (ttm)</dt><dd>€${fmt2(s.eps)}</dd>
+                        <dt>EPS next year</dt><dd>€${fmt2(s.epsNextY)}</dd>
+                        <dt>Revenue per share</dt><dd>€${fmt2(s.salesPerShare)}</dd>
                         <dt>Dividend yield</dt><dd>${pct(s.dividendYield)}</dd>
-                        <dt>Crescimento usado (${g.source === 'manual' ? 'manual' : 'histórico'})</dt><dd>${C.fmtValue('growth', g.value)}</dd>
+                        <dt>Growth used (${g.source === 'manual' ? 'manual' : 'history'})</dt><dd>${C.fmtValue('growth', g.value)}</dd>
                         <dt>ROE</dt><dd>${pct(s.roe)}</dd>
-                        <dt>Margem líquida</dt><dd>${pct(s.profitMargin)}</dd>
-                        <dt>Margem bruta</dt><dd>${pct(s.grossMargin)}</dd>
+                        <dt>Net margin</dt><dd>${pct(s.profitMargin)}</dd>
+                        <dt>Gross margin</dt><dd>${pct(s.grossMargin)}</dd>
                     </dl>
-                    ${s.history.length ? `<table class="hist"><thead><tr><th>Ano</th><th>EPS</th><th>Receita/ação</th><th>FCF/ação</th></tr></thead><tbody>
+                    ${s.history.length ? `<table class="hist"><thead><tr><th>Year</th><th>EPS</th><th>Rev./share</th><th>FCF/share</th></tr></thead><tbody>
                         ${s.history.slice().sort((a, b) => b.year - a.year).map(h => `<tr><td>${h.year}</td><td>${fmt2(h.eps)}</td><td>${fmt2(h.salesPerShare)}</td><td>${fmt2(h.freeCashFlowPerShare)}</td></tr>`).join('')}
-                    </tbody></table>` : '<p class="muted small">Sem histórico. Atualiza esta ação no computador.</p>'}
-                    <p class="muted small" style="margin:0 0 10px">Para editar os valores, usa a app no computador.</p>
+                    </tbody></table>` : '<p class="muted small">No history. Refresh this stock on the computer.</p>'}
+                    <p class="muted small" style="margin:0 0 10px">To edit the values, use the computer app.</p>
                 </section>
                 </div></div>
             </div>
@@ -419,7 +486,15 @@
             if (t.dataset.sheet !== 'cancel') actions[+t.dataset.sheet].run();
             return;
         }
-        if (t.dataset.action === 'open-db') { $('db-file').value = ''; $('db-file').click(); return; }
+        if (t.dataset.action === 'open-db') { openPicker(); return; }
+        if (t.dataset.action === 'refresh-prices') { refreshPrices(); return; }
+        if (t.dataset.action === 'menu') {
+            openSheet({ title: 'StockTracker', actions: [
+                { label: 'Update prices', run: refreshPrices },
+                { label: 'Open another database file', run: openPicker },
+            ] });
+            return;
+        }
         if (t.dataset.action === 'toggle-data') {
             state.dataOpen = !state.dataOpen;
             $('data-section').classList.toggle('open', state.dataOpen);
@@ -482,7 +557,7 @@
                 try { setData(window.StockData.readDatabase(state.SQL, saved), saved); } catch (e) { /* cópia estragada: volta ao início */ }
             }
         } catch (e) {
-            toast('Não foi possível iniciar a app: ' + (e && e.message ? e.message : e), 'error');
+            toast('Could not start the app: ' + (e && e.message ? e.message : e), 'error');
         }
         route(true);
     })();

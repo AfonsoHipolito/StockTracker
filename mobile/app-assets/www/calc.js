@@ -7,11 +7,11 @@
     // ── Carteira ──────────────────────────────────────────────────────────────
     const TYPES = {
         etf:        { label: 'ETFs',        color: '#3d9be9', badgeBg: '#0d2035', badgeFg: '#7cbcf2' },
-        stock:      { label: 'Ações',       color: '#00c096', badgeBg: '#0a2a20', badgeFg: '#5fe0bd' },
-        commodity:  { label: 'Bens',        color: '#f0a500', badgeBg: '#2a1e00', badgeFg: '#f7c24d' },
+        stock:      { label: 'Stocks',       color: '#00c096', badgeBg: '#0a2a20', badgeFg: '#5fe0bd' },
+        commodity:  { label: 'Commodities',        color: '#f0a500', badgeBg: '#2a1e00', badgeFg: '#f7c24d' },
         crypto:     { label: 'Crypto',      color: '#ff9999', badgeBg: '#2a0a0d', badgeFg: '#ffb3b3' },
         realestate: { label: 'Real Estate', color: '#c060ff', badgeBg: '#1a0a2a', badgeFg: '#d9a3ff' },
-        bonds:      { label: 'Obrigações',  color: '#5c8bd6', badgeBg: '#0a2020', badgeFg: '#9dbbe8' },
+        bonds:      { label: 'Bonds',  color: '#5c8bd6', badgeBg: '#0a2020', badgeFg: '#9dbbe8' },
     };
     const FIXED_INCOME = ['realestate', 'bonds'];
 
@@ -81,7 +81,7 @@
         const top = sorted.slice(0, max);
         const rest = sorted.slice(max);
         const parts = top.map(p => ({ label: p.ticker || p.name, value: p.total }));
-        if (rest.length) parts.push({ label: 'Outros', value: rest.reduce((s, p) => s + p.total, 0) });
+        if (rest.length) parts.push({ label: 'Other', value: rest.reduce((s, p) => s + p.total, 0) });
         const total = parts.reduce((s, x) => s + x.value, 0);
         return parts.map((x, i) => Object.assign(x, { color: shade(color, i, parts.length), pct: total > 0 ? x.value / total * 100 : 0 }));
     }
@@ -102,16 +102,16 @@
         if (chosen.length === 1) return one(chosen[0].type);
         const shown = chosen.length ? chosen : groups;
         return {
-            title: chosen.length ? `${chosen.length} categorias` : 'Valor total',
+            title: chosen.length ? `${chosen.length} categories` : 'Total value',
             slices: chartSlices(shown),
             sum: summarize([].concat(...shown.map(g => g.items))),
         };
     }
 
     const SORTS = {
-        total:  { label: 'Valor',       key: p => p.total },
-        pnl:    { label: 'Resultado €', key: p => p.pnl },
-        pnlPct: { label: 'Resultado %', key: p => p.pnlPct },
+        total:  { label: 'Value',       key: p => p.total },
+        pnl:    { label: 'P/L €', key: p => p.pnl },
+        pnlPct: { label: 'P/L %', key: p => p.pnlPct },
     };
     function sortPositions(positions, sortKey = 'total') {
         const k = (SORTS[sortKey] || SORTS.total).key;
@@ -210,11 +210,11 @@
         const cr = calcCurrentRatio(s);
         return [
             { key: 'currentRatio',  label: 'Current ratio',            value: cr,                kind: 'multiple', verdict: tierVerdict(cr, 1, 'gte') },
-            { key: 'operMargin',    label: 'Margem operacional',       value: num(s.operMargin), kind: 'pct',      verdict: tierVerdict(num(s.operMargin), 15, 'gte') },
-            { key: 'debtEquity',    label: 'Dívida / capital próprio', value: num(s.debtToEquity), kind: 'plain',  verdict: debtEquityVerdict(num(s.debtToEquity)) },
-            { key: 'revenueGrowth', label: 'Crescimento da receita',   value: revenue,           kind: 'growth',   verdict: tierVerdict(revenue, 9, 'gte') },
+            { key: 'operMargin',    label: 'Operating margin',       value: num(s.operMargin), kind: 'pct',      verdict: tierVerdict(num(s.operMargin), 15, 'gte') },
+            { key: 'debtEquity',    label: 'Debt / equity', value: num(s.debtToEquity), kind: 'plain',  verdict: debtEquityVerdict(num(s.debtToEquity)) },
+            { key: 'revenueGrowth', label: 'Revenue growth',   value: revenue,           kind: 'growth',   verdict: tierVerdict(revenue, 9, 'gte') },
             { key: 'fcfPositive',   label: 'Free cash flow',           value: fcf,               kind: 'perShare', verdict: Number.isFinite(fcf) ? (fcf > 0 ? 'good' : 'bad') : null },
-            { key: 'fcfTrend',      label: 'Tendência do FCF',         value: null,              kind: 'pills',    verdict: cashFlowTrendVerdict(s.history), pills: fcfYearPills(s.history) },
+            { key: 'fcfTrend',      label: 'FCF trend',         value: null,              kind: 'pills',    verdict: cashFlowTrendVerdict(s.history), pills: fcfYearPills(s.history) },
         ];
     }
     function healthScore(s) {
@@ -227,10 +227,16 @@
         if (!Number.isFinite(v)) return '—';
         const fixed = Math.abs(v).toFixed(decimals);
         const [int, dec] = fixed.split('.');
-        const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-        return (v < 0 ? '−' : '') + grouped + (dec ? ',' + dec : '');
+        const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        return (v < 0 ? '−' : '') + grouped + (dec ? '.' + dec : '');
     }
-    const fmtEur = v => fmtNum(v, 2) + ' €';
+    const fmtEur = v => (Number.isFinite(v) && v < 0 ? '−€' : '€') + fmtNum(Math.abs(v), 2);
+    // Signed money and percentages: +€87.77, −€779.87, +5.02%.
+    function fmtEurSigned(v) {
+        if (!Number.isFinite(v)) return '—';
+        return (Number(v.toFixed(2)) >= 0 ? '+€' : '−€') + fmtNum(Math.abs(v), 2);
+    }
+    const fmtPctSigned = (v, decimals = 2) => fmtSigned(v, decimals, '%');
     function fmtSigned(v, decimals, suffix) {
         if (!Number.isFinite(v)) return '—';
         // Arredonda antes de escolher o sinal, para −0,001 aparecer como +0,00.
@@ -238,15 +244,15 @@
     }
     function fmtUnits(n) {
         if (!Number.isFinite(n)) return '—';
-        return n.toFixed(6).replace(/\.?0+$/, '').replace('.', ',');
+        return n.toFixed(6).replace(/\.?0+$/, '');
     }
     function fmtValue(kind, v) {
         if (!Number.isFinite(v)) return '—';
         switch (kind) {
             case 'multiple': return fmtNum(v, v >= 100 ? 1 : 2) + '×';
-            case 'pct':      return fmtNum(v, 1) + ' %';
-            case 'growth':   return fmtSigned(v, 1, ' %/ano');
-            case 'perShare': return fmtNum(v, 2) + ' €/ação';
+            case 'pct':      return fmtNum(v, 1) + '%';
+            case 'growth':   return fmtSigned(v, 1, '%/yr');
+            case 'perShare': return '€' + fmtNum(v, 2) + '/share';
             default:         return fmtNum(v, 2);
         }
     }
@@ -255,7 +261,7 @@
         TYPES, computePosition, summarize, groupByType, chartSlices, chartView, SORTS, sortPositions,
         calcCAGR, growthUsed, calcPE, calcForwardPE, calcPS, calcPEG, calcPEGForward, calcPEGY,
         ratioVerdict, ratios, health, healthScore,
-        fmtNum, fmtEur, fmtSigned, fmtUnits, fmtValue,
+        fmtNum, fmtEur, fmtEurSigned, fmtPctSigned, fmtSigned, fmtUnits, fmtValue,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Calc = api;

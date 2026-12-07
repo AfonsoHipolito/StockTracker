@@ -22,6 +22,7 @@
     function readPositions(db) {
         return rows(db, 'SELECT * FROM positions').map(r => ({
             isin: r.isin, type: r.type, name: r.name, ticker: r.ticker || '',
+            yfSymbol: r.yf_symbol || '', priceCurrency: r.price_currency || 'EUR',
             units: r.units, avgBuyPrice: r.avg_buy_price, currentPrice: r.current_price,
             investedAmount: r.invested_amount, annualReturn: r.annual_return,
             investmentMonths: r.investment_months, startDate: r.start_date,
@@ -66,7 +67,7 @@
             if (!hasTable(db, 'positions')) throw new Error('not-stocktracker');
         } catch (e) {
             if (db) db.close();
-            throw new Error('Este ficheiro não é uma base de dados da StockTracker (stocktracker.db).');
+            throw new Error('This file is not a StockTracker database (stocktracker.db).');
         }
         try {
             return { positions: readPositions(db), stocks: readStocks(db), dataDate: readDataDate(db) };
@@ -97,7 +98,14 @@
         });
     }
 
-    const api = { readDatabase, setFavorite, deleteStock };
+    // New prices (EUR) by ISIN, as the computer app saves them after "update prices".
+    function updatePrices(SQL, bytes, pricesByIsin) {
+        return mutate(SQL, bytes, db => {
+            Object.keys(pricesByIsin).forEach(isin => db.run('UPDATE positions SET current_price=? WHERE isin=?', [pricesByIsin[isin], isin]));
+        });
+    }
+
+    const api = { readDatabase, setFavorite, deleteStock, updatePrices };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StockData = api;
 })(typeof window !== 'undefined' ? window : globalThis);

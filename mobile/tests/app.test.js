@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const initSqlJs = require('sql.js');
 const Calc = require('../app-assets/www/calc.js');
-const { readDatabase, setFavorite, deleteStock } = require('../app-assets/www/data.js');
+const { readDatabase, setFavorite, deleteStock, updatePrices } = require('../app-assets/www/data.js');
+const Prices = require('../app-assets/www/prices.js');
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, '../../webapp/db/schema.sql'), 'utf8');
 
@@ -15,10 +16,10 @@ async function sampleDbBytes() {
     const db = new SQL.Database();
     db.exec(SCHEMA);
     db.exec(`
-        INSERT INTO positions (isin,type,name,ticker,units,avg_buy_price,current_price) VALUES
-          ('IE00BK5BQT80','etf','FTSE All-World (Acc)','VWCE',10,150,170),
-          ('IE0003Z9E2Y3','etf','Global X Copper Miners','4COP',20,50,40),
-          ('US02079K3059','stock','Alphabet','GOOGL',2,250,300);
+        INSERT INTO positions (isin,type,name,ticker,units,avg_buy_price,current_price,yf_symbol,price_currency) VALUES
+          ('IE00BK5BQT80','etf','FTSE All-World (Acc)','VWCE',10,150,170,'VWCE.DE','EUR'),
+          ('IE0003Z9E2Y3','etf','Global X Copper Miners','4COP',20,50,40,'4COP.DE','EUR'),
+          ('US02079K3059','stock','Alphabet','GOOGL',2,250,300,'GOOGL','USD');
         INSERT INTO positions (isin,type,name,ticker,invested_amount,annual_return,start_date,finalizado) VALUES
           ('wecity-1','realestate','WeCity','WECITY',500,11.5,'2026-01-31',0);
         INSERT INTO history_snapshots (date) VALUES ('2026-12-03'),('2026-12-04');
@@ -51,8 +52,8 @@ test('recusa um ficheiro que não é da StockTracker', async () => {
     const SQL = await initSqlJs();
     const other = new SQL.Database(); other.exec('CREATE TABLE x (a)');
     const bytes = other.export(); other.close();
-    assert.throws(() => readDatabase(SQL, bytes), /não é uma base de dados da StockTracker/);
-    assert.throws(() => readDatabase(SQL, new Uint8Array([1, 2, 3])), /não é uma base de dados da StockTracker/);
+    assert.throws(() => readDatabase(SQL, bytes), /not a StockTracker database/);
+    assert.throws(() => readDatabase(SQL, new Uint8Array([1, 2, 3])), /not a StockTracker database/);
 });
 
 test('valores da carteira iguais à app do computador', async () => {
@@ -99,13 +100,15 @@ test('ação sem dados não rebenta', async () => {
 });
 
 test('formatação', () => {
-    assert.strictEqual(Calc.fmtUnits(1.4269960000000002), '1,426996');
+    assert.strictEqual(Calc.fmtUnits(1.4269960000000002), '1.426996');
     assert.strictEqual(Calc.fmtUnits(200), '200');
-    assert.strictEqual(Calc.fmtEur(12402.05), '12 402,05 €');
-    assert.strictEqual(Calc.fmtSigned(-779.87, 2, ' €'), '−779,87 €');
-    assert.strictEqual(Calc.fmtValue('multiple', 119.586), '119,6×');
-    assert.strictEqual(Calc.fmtSigned(-0.0004, 2, ' €'), '+0,00 €');
-    assert.strictEqual(Calc.fmtValue('plain', 0.7166), '0,72');
+    assert.strictEqual(Calc.fmtEur(12402.05), '€12,402.05');
+    assert.strictEqual(Calc.fmtEurSigned(-779.87), '−€779.87');
+    assert.strictEqual(Calc.fmtEurSigned(-0.0004), '+€0.00');
+    assert.strictEqual(Calc.fmtPctSigned(5.0234), '+5.02%');
+    assert.strictEqual(Calc.fmtValue('multiple', 119.586), '119.6×');
+    assert.strictEqual(Calc.fmtValue('plain', 0.7166), '0.72');
+    assert.strictEqual(Calc.fmtValue('growth', 27.31), '+27.3%/yr');
 });
 
 test('o gráfico acompanha o que está aberto ou filtrado', async () => {
@@ -113,7 +116,7 @@ test('o gráfico acompanha o que está aberto ou filtrado', async () => {
     const ps = readDatabase(SQL, bytes).positions.map(p => Calc.computePosition(p, new Date('2026-12-04')));
     const groups = Calc.groupByType(ps);
     const all = Calc.chartView(groups, { tab: 'ativos', openTypes: [] });
-    assert.strictEqual(all.title, 'Valor total');
+    assert.strictEqual(all.title, 'Total value');
     assert.strictEqual(all.slices.length, 3);
     assert.strictEqual(all.sum.total, 3600);
     const etf = Calc.chartView(groups, { tab: 'ativos', openTypes: ['etf'] });
@@ -121,12 +124,12 @@ test('o gráfico acompanha o que está aberto ou filtrado', async () => {
     assert.deepStrictEqual(etf.slices.map(s => s.label), ['VWCE', '4COP']);
     assert.strictEqual(etf.sum.total, 2500);
     const two = Calc.chartView(groups, { tab: 'ativos', openTypes: ['etf', 'stock'] });
-    assert.strictEqual(two.title, '2 categorias');
+    assert.strictEqual(two.title, '2 categories');
     assert.strictEqual(two.sum.total, 3100);
     const filt = Calc.chartView(groups, { tab: 'posicoes', typeFilter: 'stock', openTypes: ['etf'] });
-    assert.deepStrictEqual([filt.title, filt.sum.total], ['Ações', 600]);
+    assert.deepStrictEqual([filt.title, filt.sum.total], ['Stocks', 600]);
     const nofilt = Calc.chartView(groups, { tab: 'posicoes', openTypes: ['etf'] });
-    assert.strictEqual(nofilt.title, 'Valor total');
+    assert.strictEqual(nofilt.title, 'Total value');
 });
 
 test('favoritar, tirar das favoritas e apagar uma análise', async () => {
@@ -142,4 +145,32 @@ test('favoritar, tirar das favoritas e apagar uma análise', async () => {
     const db = new SQL.Database(b);
     assert.strictEqual(db.exec("SELECT COUNT(*) FROM analysis_history WHERE stock_id='pltr'")[0].values[0][0], 0);
     db.close();
+});
+
+const chart = (price, currency) => JSON.stringify({ chart: { result: [{ meta: { currency, regularMarketPrice: price } }], error: null } });
+
+test('atualiza os preços como o computador (USD → EUR)', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const positions = readDatabase(SQL, bytes).positions;
+    const answers = {
+        'VWCE.DE': chart(171.5, 'EUR'),
+        '4COP.DE': JSON.stringify({ chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } } }),
+        'GOOGL': chart(320, 'USD'),
+        'EURUSD=X': chart(1.08, 'USD'),
+    };
+    const fetchText = async url => answers[decodeURIComponent(url.split('/chart/')[1].split('?')[0])];
+    const res = await Prices.refreshPrices(positions, fetchText);
+    assert.strictEqual(res.total, 3); // o WeCity (realestate) fica de fora
+    assert.deepStrictEqual(res.prices, { IE00BK5BQT80: 171.5, US02079K3059: 296.2963 });
+    assert.match(res.errors['4COP.DE'], /delisted/);
+    const after = readDatabase(SQL, updatePrices(SQL, bytes, res.prices)).positions;
+    assert.strictEqual(after.find(p => p.ticker === 'GOOGL').currentPrice, 296.2963);
+    assert.strictEqual(after.find(p => p.ticker === '4COP').currentPrice, 40); // sem preço novo: fica o antigo
+});
+
+test('sem internet: erros em vez de preços, nada muda', async () => {
+    const { SQL, bytes } = await sampleDbBytes();
+    const res = await Prices.refreshPrices(readDatabase(SQL, bytes).positions, async () => { throw new Error('Unable to resolve host'); });
+    assert.deepStrictEqual(res.prices, {});
+    assert.strictEqual(Object.keys(res.errors).length, 3);
 });
