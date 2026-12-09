@@ -1205,7 +1205,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             rows = []
             for col in inc.columns:
                 year    = int(col.year)
-                revenue = first_num(col, ('Total Revenue',))
+                revenue = first_num(col, ('Total Revenue', 'Operating Revenue'))  # o Yahoo às vezes só traz Operating Revenue
                 shares  = first_num(col, ('Diluted Average Shares', 'Basic Average Shares')) or shares_by_year.get(year)
                 eps     = first_num(col, ('Diluted EPS', 'Basic EPS'))
                 if eps is None and shares:
