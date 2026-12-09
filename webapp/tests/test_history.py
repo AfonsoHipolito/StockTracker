@@ -74,3 +74,21 @@ class HistoryWithEpsSeries(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HistoryWithoutTotalRevenue(unittest.TestCase):
+    """GOOGL e WDC: o Yahoo devolve a série Total Revenue vazia e só traz Operating Revenue."""
+
+    def test_sales_per_share_falls_back_to_operating_revenue(self):
+        t = FakeTicker(
+            income={
+                'Operating Revenue': [402836000000, 350018000000, 307394000000, 282836000000, NaN],
+                'Diluted EPS': [8.04, 8.04, 5.80, 4.56, NaN],
+                'Diluted Average Shares': [12447000000, 12447000000, 12722000000, 13159000000, NaN],
+            },
+            cashflow={'Free Cash Flow': [NaN] * 5},
+            balance={'Ordinary Shares Number': [NaN] * 5},
+        )
+        rows = {r['year']: r for r in run(t)}
+        self.assertAlmostEqual(rows[2022]['salesPerShare'], 282836000000 / 13159000000, places=4)
+        self.assertAlmostEqual(rows[2025]['salesPerShare'], 402836000000 / 12447000000, places=4)
