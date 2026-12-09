@@ -255,3 +255,15 @@ test('gravar análise nova e atualizar mantém favorita', async () => {
     s = readDatabase(SQL, refreshed.bytes).stocks.find(x => x.id === added.id);
     assert.deepStrictEqual([s.price, s.interested], [170, true]);
 });
+
+test('histórico: Revenue/share usa Operating Revenue quando falta Total Revenue (GOOGL, WDC)', () => {
+    const t = JSON.parse(ts({
+        annualOperatingRevenue: [['2022-12-31', 282836000000], ['2025-12-31', 402836000000]],
+        annualDilutedEPS: [['2022-12-31', 4.56], ['2025-12-31', 8.04]],
+        annualDilutedAverageShares: [['2022-12-31', 13159000000], ['2025-12-31', 12447000000]],
+    }));
+    const rows = Fund.historyFrom(Fund.parseTimeseries(t), 1);
+    assert.strictEqual(rows.length, 2);
+    assert.ok(Math.abs(rows[0].salesPerShare - 282836000000 / 13159000000) < 1e-3);
+    assert.ok(Math.abs(rows[1].salesPerShare - 402836000000 / 12447000000) < 1e-3);
+});

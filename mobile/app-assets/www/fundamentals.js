@@ -21,7 +21,7 @@
     const summaryUrl = sym => `${Y2}/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=price,summaryDetail,defaultKeyStatistics,financialData&crumb={crumb}`;
 
     const TS_TYPES = [
-        'annualTotalRevenue', 'annualDilutedEPS', 'annualBasicEPS', 'annualDilutedAverageShares', 'annualBasicAverageShares',
+        'annualTotalRevenue', 'annualOperatingRevenue', 'annualDilutedEPS', 'annualBasicEPS', 'annualDilutedAverageShares', 'annualBasicAverageShares',
         'annualDilutedNIAvailtoComStockholders', 'annualNetIncomeCommonStockholders', 'annualFreeCashFlow',
         'annualOrdinarySharesNumber', 'annualShareIssued', 'annualCurrentAssets', 'annualCurrentLiabilities',
         'quarterlyOrdinarySharesNumber', 'quarterlyStockholdersEquity', 'quarterlyTotalDebt',
@@ -51,7 +51,7 @@
     // Same rules as server.py _yf_fetch_history (after the 2026 fix): reported EPS and average
     // shares win; otherwise year-end shares from the balance sheet and EPS from net income.
     function historyFrom(ts, fx) {
-        const rev = byYear(ts, 'annualTotalRevenue'), fcf = byYear(ts, 'annualFreeCashFlow');
+        const rev = { ...byYear(ts, 'annualOperatingRevenue'), ...byYear(ts, 'annualTotalRevenue') }, fcf = byYear(ts, 'annualFreeCashFlow');
         const epsD = byYear(ts, 'annualDilutedEPS'), epsB = byYear(ts, 'annualBasicEPS');
         const shD = byYear(ts, 'annualDilutedAverageShares'), shB = byYear(ts, 'annualBasicAverageShares');
         const shO = byYear(ts, 'annualOrdinarySharesNumber'), shI = byYear(ts, 'annualShareIssued');
